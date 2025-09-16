@@ -71,6 +71,39 @@ if (MP_DL_CAT_DETECTOR_ENABLED)
     )
 endif()
 
+if (MP_DL_COLOR_DETECTOR_ENABLED)
+    message(STATUS "Adding color_detect model binding")
+    target_compile_definitions(usermod_mp_esp_dl INTERFACE MP_DL_COLOR_DETECTOR_ENABLED=1)
+    
+    # Add dependency on color_detect
+    add_dependencies(usermod_mp_esp_dl color_detect)
+    
+    # Add dependency on OpenCV
+    add_dependencies(usermod_mp_esp_dl espressif__opencv)
+    
+    # Create the build directories in advance and ensure opencv_modules.hpp exists
+    file(MAKE_DIRECTORY ${CMAKE_BINARY_DIR}/esp-idf/espressif__opencv/opencv-build/opencv2)
+    if(NOT EXISTS "${CMAKE_BINARY_DIR}/esp-idf/espressif__opencv/opencv-build/opencv2/opencv_modules.hpp")
+        file(WRITE "${CMAKE_BINARY_DIR}/esp-idf/espressif__opencv/opencv-build/opencv2/opencv_modules.hpp" 
+             "// Auto-generated placeholder file\n// Will be replaced during build\n")
+    endif()
+    
+    # Add necessary include directories from the already built OpenCV
+    target_include_directories(usermod_mp_esp_dl INTERFACE
+        # Add main OpenCV include directory
+        ${CMAKE_SOURCE_DIR}/managed_components/espressif__opencv/opencv/include
+        ${CMAKE_SOURCE_DIR}/managed_components/espressif__opencv/opencv/modules/core/include
+        ${CMAKE_SOURCE_DIR}/managed_components/espressif__opencv/opencv/modules/imgproc/include
+        # Add opencv build directory
+        ${CMAKE_BINARY_DIR}/esp-idf/espressif__opencv/opencv-build
+    )
+    
+    # Add the color detector source
+    target_sources(usermod_mp_esp_dl INTERFACE
+        ${CMAKE_CURRENT_LIST_DIR}/esp_color_detector.cpp
+    )
+endif()
+
 # Check if Camera is set or if Camera directory exists two levels up
 if(DEFINED MP_CAMERA_DIR AND EXISTS "${MP_CAMERA_DIR}")
     message(STATUS "Using user-defined MP_CAMERA_DIR: ${MP_CAMERA_DIR}")

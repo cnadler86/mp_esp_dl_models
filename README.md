@@ -15,6 +15,97 @@ I spent a lot of time and effort to make this. If you find this project useful, 
 - `CatDetector`: Detects cats in images and provides bounding boxes
 - `ImageNet`: Classifies images into predefined categories
 - `CocoDetector`: Detects objects in images using COCO dataset categories
+- `ColorDetector`: Detects dominant colors in images
+
+### ColorDetector
+
+The ColorDetector module detects and registers colors by HSV ranges and finds areas in an input image that match those colors. It's useful for simple color-based object detection, tracking, or segmentation tasks.
+
+#### Constructor
+```python
+ColorDetector(width=224, height=224, pixel_format=espdl.RGB888)
+```
+
+Parameters:
+- `width` (int, optional): Input image width. Default: 224
+- `height` (int, optional): Input image height. Default: 224
+- `pixel_format` (int, optional): Input image pixel format. Default: espdl.RGB888
+
+#### Methods
+
+- **register_color(hsv_min, hsv_max, name, area_threshold=256)**
+  - Register a color by HSV range.
+  - `hsv_min` and `hsv_max` are 3-element iterables containing H, S, V values (0-255).
+  - `name` is a string label for the registered color.
+  - `area_threshold` (int, optional) minimum area in pixels to consider a detection. Default is 256.
+
+- **delete_color_by_index(index)**
+  - Delete a registered color by its index (order of registration).
+
+- **delete_color_by_name(name)**
+  - Delete a registered color by its name.
+
+- **enable_morphology(kernel_size=5)**
+  - Enable morphology post-processing (e.g., open/close) to reduce noise. `kernel_size` controls the morphology kernel size.
+
+- **get_color_name(index)**
+  - Return the name of the registered color at `index`.
+
+- **run(framebuffer)**
+  - Run color detection on the provided image buffer.
+  - `framebuffer` must be in the format declared by the constructor (`pixel_format`).
+  - Returns a list of dictionaries, each containing:
+    - `category`: registered color index (int)
+    - `box`: bounding box [x1, y1, x2, y2]
+
+#### Example
+```python
+from jpeg import Decoder
+from espdl import ColorDetector
+
+# Read a JPEG image from disk (example only). On-device you would get JPEG data from the camera.
+with open("color.jpg", "rb") as f:
+  img_jpg = f.read()
+
+# Create a JPEG decoder and read image info (width, height, pixel format, ...)
+Dec = Decoder()
+Info = Dec.get_img_info(img_jpg)  # e.g. (width, height, format)
+
+# Decode JPEG into a framebuffer in the decoder's default pixel format
+ImgDec = Dec.decode(img_jpg)
+
+# Create the ColorDetector using the decoded image dimensions.
+# You can also pass pixel_format=espdl.RGB888 if needed.
+Detector = ColorDetector(Info[0], Info[1])
+
+# Register colors using HSV ranges. Values are 0-255 in this binding.
+# Note: red wraps around the hue axis, so low/high ranges may span 0.
+Detector.register_color((170, 100, 100), (10, 255, 255), "red")
+Detector.register_color((20, 100, 100), (35, 255, 255), "yellow")
+Detector.register_color((35, 100, 100), (85, 255, 255), "green")
+Detector.register_color((100, 100, 100), (130, 255, 255), "blue")
+
+# Optional: enable morphological filtering to reduce speckle/noise.
+Detector.enable_morphology(5)
+
+# Run the detector on the decoded framebuffer. The framebuffer must match
+# the detector's expected pixel format and size.
+results = Detector.run(ImgDec)
+
+if results:
+  for r in results:
+    # Each result is a dict with 'category' and 'box'
+    color_idx = r['category']           # registered color index (int)
+    box = r['box']                      # bounding box [x1, y1, x2, y2]
+    name = Detector.get_color_name(color_idx)  # get the human-readable name
+    # Do something with the detection (print, draw on image, trigger action...)
+    print(f"Detected color {name} (index={color_idx}) box={box}")
+```
+
+#### Notes
+- HSV ranges are expected as 0-255 per channel to match the underlying ESP-DL implementation used by the binding.
+- Use `area_threshold` to ignore small noisy detections.
+- Call `enable_morphology()` when the input contains speckle noise to improve results.
 
 ## Installation & Building
 
