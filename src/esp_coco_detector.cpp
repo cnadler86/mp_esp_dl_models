@@ -17,19 +17,30 @@ static mp_obj_t coco_detector_make_new(const mp_obj_type_t *type, size_t n_args,
         { MP_QSTR_width, MP_ARG_INT, {.u_int = 320} },
         { MP_QSTR_height, MP_ARG_INT, {.u_int = 240} },
         { MP_QSTR_pixel_format, MP_ARG_INT, {.u_int = dl::image::DL_IMAGE_PIX_TYPE_RGB888} },
+    #if CONFIG_COCO_DETECT_MODEL_IN_SDCARD
+        { MP_QSTR_model, MP_ARG_KW_ONLY | MP_ARG_OBJ, {.u_obj = mp_obj_new_str("models/coco_detect_yolo11n_320_s8_v3.espdl", 42)} },
+    #else
         { MP_QSTR_model, MP_ARG_KW_ONLY | MP_ARG_INT, {.u_int = CONFIG_DEFAULT_COCO_DETECT_MODEL} },
+    #endif
     };
 
     mp_arg_val_t parsed_args[MP_ARRAY_SIZE(allowed_args)];
     mp_arg_parse_all_kw_array(n_args, n_kw, args, MP_ARRAY_SIZE(allowed_args), allowed_args, parsed_args);
+
+    if (parsed_args[ARG_img_width].u_int <= 0 || parsed_args[ARG_img_height].u_int <= 0) {
+        mp_raise_ValueError(MP_ERROR_TEXT("width and height must be positive"));
+    }
 
     MP_CocoDetector *self = mp_esp_dl::make_new<MP_CocoDetector, COCODetect>(
         &mp_coco_detector_type, 
         parsed_args[ARG_img_width].u_int, 
         parsed_args[ARG_img_height].u_int,
         static_cast<dl::image::pix_type_t>(parsed_args[ARG_pixel_format].u_int),
+    #if CONFIG_COCO_DETECT_MODEL_IN_SDCARD
+        mp_obj_str_get_str(parsed_args[ARG_model].u_obj));
+    #else
         static_cast<COCODetect::model_type_t>(parsed_args[ARG_model].u_int));
-
+    #endif
     return MP_OBJ_FROM_PTR(self);
 }
 

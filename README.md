@@ -169,6 +169,19 @@ The pixel format can be set through the constructor's `pixel_format` parameter. 
 - `espdl.RGB565`
 - `espdl.GRAYSCALE`
 
+### Model located in vfs or in SD-Card
+
+In order to access a model that is located in the virtual file system (vfs), you need to 
+pass the full-path of the models location over the model attrubute at object creation.
+If the model is in a SD-Card, you need to mount this into the micropythons file system first.
+
+```python
+Det = CocoDetector(model="path/to/the/model.espdl")
+```
+
+This has to be activated at compoile time over the respective CONFIG_<Name>_MODEL_IN_SDCARD macro.
+Note: at the moment, only the CocoDetector support this feature.
+
 ### FaceDetector
 
 The FaceDetector module detects faces in images and can optionally provide facial feature points.
@@ -326,7 +339,9 @@ COCODetector(width=320, height=240, pixel_format=espdl.RGB888, model=CONFIG_DEFA
 - `width` (int, optional): Input image width. Default: 320
 - `height` (int, optional): Input image height. Default: 240
 - `pixel_format` (int, optional): Input image pixel format. Default: espdl.RGB888
-- `model` (int, optional): COCO detection model to use. Default: CONFIG_DEFAULT_COCO_DETECT_MODEL
+- `model`:
+  - CONFIG_COCO_DETECT_MODEL_IN_FLASH_RODATA: (int, optional): COCO detection model to use. Default: CONFIG_DEFAULT_COCO_DETECT_MODEL
+  - CONFIG_COCO_DETECT_MODEL_IN_SDCARD: (str, optional): Full path to the COCO detection model to use. Default: "models/coco_detect_yolo11n_320_s8_v3.espdl"
 
 #### Methods
 - **run(framebuffer)**
