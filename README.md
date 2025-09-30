@@ -332,7 +332,7 @@ The COCO detect module detects objects in images using the COCO dataset.
 
 #### Constructor
 ```python
-COCODetector(width=320, height=240, pixel_format=espdl.RGB888, model=CONFIG_DEFAULT_COCO_DETECT_MODEL)
+COCODetector(width=320, height=240, pixel_format=espdl.RGB888, model=CONFIG_DEFAULT_COCO_DETECT_MODEL, param_copy=None)
 ```
 
 **Parameters:**
@@ -342,6 +342,7 @@ COCODetector(width=320, height=240, pixel_format=espdl.RGB888, model=CONFIG_DEFA
 - `model`:
   - CONFIG_COCO_DETECT_MODEL_IN_FLASH_RODATA: (int, optional): COCO detection model to use. Default: CONFIG_DEFAULT_COCO_DETECT_MODEL
   - CONFIG_COCO_DETECT_MODEL_IN_SDCARD: (str, optional): Full path to the COCO detection model to use. Default: "models/coco_detect_yolo11n_320_s8_v3.espdl"
+- `param_copy` (bool, optional): **Only available for flash-stored models (not SD card)**. Controls whether model parameters are copied to memory during initialization. When `None` (default), automatically determines based on available SPIRAM: if < 9MB SPIRAM, sets to `False` for memory efficiency; otherwise `True` for performance. Set explicitly to `True` for better performance with sufficient memory, or `False` to save memory at the cost of some performance.
 
 #### Methods
 - **run(framebuffer)**
@@ -446,4 +447,10 @@ The following table shows the frames per second (fps) for different image sizes 
 4. **Storage**:
    - Face database is persistent across reboots
    - Consider backing up the face database file
+
+5. **Model Parameter Management (CocoDetector)**:
+   - **Automatic mode** (recommended): Leave `param_copy=None` to let the system decide based on available SPIRAM
+   - **Memory-constrained systems**: Use `param_copy=False` to save memory
+   - **Performance-oriented systems**: Use `param_copy=True` for faster inference
+   - **SD card models**: The `param_copy` parameter is not available as it's automatically handled by the system
 
