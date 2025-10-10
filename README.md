@@ -1,6 +1,6 @@
 # ESP DL MicroPython Binding
 
-This is a MicroPython binding for ESP-DL (Deep Learning) models that enables face detection, face recognition, human detection, cat detection, and image classification on ESP32 devices.
+This is a MicroPython binding for ESP-DL (Deep Learning) models that enables face detection, face recognition, human detection, cat detection, QR code detection, and image classification on ESP32 devices.
 
 ## Donate
 
@@ -13,6 +13,7 @@ I spent a lot of time and effort to make this. If you find this project useful, 
 - `FaceRecognizer`: Recognizes enrolled faces and manages a face database
 - `HumanDetector`: Detects people in images and provides bounding boxes
 - `CatDetector`: Detects cats in images and provides bounding boxes
+- `QRReader`: Detects and decodes QR codes in images
 - `ImageNet`: Classifies images into predefined categories
 - `CocoDetector`: Detects objects in images using COCO dataset categories
 - `ColorDetector`: Detects dominant colors in images
@@ -119,7 +120,7 @@ if results:
 
 You can find precompiled images in two ways:
 1. In the Actions section for passed workflows under artifacts
-2. By forking the repo and manually starting the action
+2. By forking the repository and manually starting the action
 
 ### Building from Source
 
@@ -141,6 +142,7 @@ The models can be enabled in the board's mpconfigvariant files (e.g., mpconfigva
 - MP_DL_IMAGENET_CLS_ENABLED
 - MP_DL_COCO_DETECTOR_ENABLED
 - MP_DL_CAT_DETECTOR_ENABLED
+- MP_DL_QR_READER_ENABLED
 
 b) Using command line flags:
 You can enable models directly through the idf.py command using -D flags:
@@ -150,7 +152,7 @@ idf.py -D MP_DL_FACE_RECOGNITION_ENABLED=1 -D MP_DL_CAT_DETECTOR_ENABLED=1 [othe
 
 Basic build command:
 ```sh
-cd mp_esp_dl_models/boards/
+cd mp_esp_dl_models_mixly/boards/
 idf.py -D MICROPY_DIR=<micropython-dir> -D MICROPY_BOARD=<BOARD_NAME> -D MICROPY_BOARD_VARIANT=<BOARD_VARIANT> -B build-<your-build-name> build
 cd build-<your-build-name>
 python ~/micropython/ports/esp32/makeimg.py sdkconfig bootloader/bootloader.bin partition_table/partition-table.bin micropython.bin firmware.bin micropython.uf2
@@ -169,18 +171,18 @@ The pixel format can be set through the constructor's `pixel_format` parameter. 
 - `espdl.RGB565`
 - `espdl.GRAYSCALE`
 
-### Model located in vfs or in SD-Card
+### Model located in VFS or on SD-Card
 
-In order to access a model that is located in the virtual file system (vfs), you need to 
-pass the full-path of the models location over the model attrubute at object creation.
-If the model is in a SD-Card, you need to mount this into the micropythons file system first.
+To access a model that is located in the virtual file system (VFS), you need to 
+pass the full path of the model's location via the model attribute at object creation.
+If the model is on an SD-Card, you need to mount it into the micropython file system first.
 
 ```python
 Det = CocoDetector(model="path/to/the/model.espdl")
 ```
 
-This has to be activated at compoile time over the respective CONFIG_<Name>_MODEL_IN_SDCARD macro.
-Note: at the moment, only the CocoDetector support this feature.
+This feature has to be activated at compile time via the respective CONFIG_<Name>_MODEL_IN_SDCARD macro.
+Note: at the moment, only the CocoDetector supports this feature.
 
 ### FaceDetector
 
@@ -271,13 +273,13 @@ FaceRecognizer(width=320, height=240, pixel_format=espdl.RGB888, features=True, 
   
   Prints the contents of the face database.
 
-### HumanDetector and Cat Detector
+### HumanDetector and CatDetector
 
-The HumanDetector module detects people in images. The CatDetector does it for cats. Both modules provide bounding boxes for detected objects.
+The HumanDetector module detects people in images. The CatDetector does the same for cats. Both modules provide bounding boxes for detected objects.
 
 #### Constructor
 ```python
-HumanDetector(width=320, height=240, pixel_format=espdl.RGB888) #For cats use CatDetector
+HumanDetector(width=320, height=240, pixel_format=espdl.RGB888) # For cats use CatDetector
 ```
 
 **Parameters:**
@@ -326,13 +328,61 @@ ImageNet(width=320, height=240, pixel_format=espdl.RGB888)
   List alternating between class names and confidence scores:
   `[class1, score1, class2, score2, ...]`
 
-### COCO detect
+### QRReader
 
-The COCO detect module detects objects in images using the COCO dataset.
+The `QRReader` module detects and decodes QR codes in images.
 
 #### Constructor
 ```python
-COCODetector(width=320, height=240, pixel_format=espdl.RGB888, model=CONFIG_DEFAULT_COCO_DETECT_MODEL, param_copy=None)
+QRReader(width=320, height=240, pixel_format=espdl.RGB888)
+```
+
+**Parameters:**
+- `width` (int, optional): Input image width. Default: 320
+- `height` (int, optional): Input image height. Default: 240
+- `pixel_format` (int, optional): Input image pixel format. Default: espdl.RGB888
+
+#### Methods
+
+- **run(framebuffer)**
+  
+  Detects and decodes QR codes in the provided image.
+
+  **Parameters:**
+  - `framebuffer`: image data (required)
+
+  **Returns:**
+  List of dictionaries, one per detected QR code. Each dictionary contains:
+  - `data`: decoded payload string
+  - `version`: QR code version (int)
+  - `ecc_level`: error correction level as a single-letter string (`"L"`, `"M"`, `"Q"`, `"H"`)
+  - `corners`: tuple of four (x,y) tuples describing the QR code corner coordinates
+  - `box`: bounding box as tuple `(xmin, ymin, xmax, ymax)`
+
+#### Example
+```python
+from espdl import QRReader
+from jpeg import Decoder
+
+dec = Decoder(pixel_format="RGB888")
+img = dec.decode(jpeg_bytes)
+qr = QRReader(320, 240)
+results = qr.run(img)
+
+if results:
+    for r in results:
+        print("payload:", r['data'])
+        print("box:", r['box'])
+        print("corners:", r['corners'])
+        print("version:", r['version'], "ecc:", r['ecc_level'])
+```
+### COCO Detector
+
+The COCO Detector module detects objects in images using the COCO dataset.
+
+#### Constructor
+```python
+CocoDetector(width=320, height=240, pixel_format=espdl.RGB888, model=CONFIG_DEFAULT_COCO_DETECT_MODEL, param_copy=None)
 ```
 
 **Parameters:**
@@ -342,7 +392,7 @@ COCODetector(width=320, height=240, pixel_format=espdl.RGB888, model=CONFIG_DEFA
 - `model`:
   - CONFIG_COCO_DETECT_MODEL_IN_FLASH_RODATA: (int, optional): COCO detection model to use. Default: CONFIG_DEFAULT_COCO_DETECT_MODEL
   - CONFIG_COCO_DETECT_MODEL_IN_SDCARD: (str, optional): Full path to the COCO detection model to use. Default: "models/coco_detect_yolo11n_320_s8_v3.espdl"
-- `param_copy` (bool, optional): **Only available for flash-stored models (not SD card)**. Controls whether model parameters are copied to memory during initialization. When `None` (default), automatically determines based on available SPIRAM: if < 9MB SPIRAM, sets to `False` for memory efficiency; otherwise `True` for performance. Set explicitly to `True` for better performance with sufficient memory, or `False` to save memory at the cost of some performance.
+- `param_copy` (bool, optional): **Only available for flash-stored models (not SD card)**. Controls whether model parameters are copied to memory during initialization. When `None` (default), automatically determines based on available SPIRAM: if < 7MB SPIRAM, sets to `False` for memory efficiency; otherwise `True` for performance. Set explicitly to `True` for better performance with sufficient memory, or `False` to save memory at the cost of some performance.
 
 #### Methods
 - **run(framebuffer)**
@@ -413,8 +463,8 @@ if results:
             print(f"Similarity: {face['person']['similarity']}")
 ```
 
-## Benchmark results
-The following table shows the frames per second (fps) for different image sizes and models. The results are based on a test with a 2MP camera and a ESP32S3.
+## Benchmark Results
+The following table shows the frames per second (fps) for different image sizes and models. The results are based on tests with a 2MP camera and an ESP32S3.
 
 | Frame Size  | FaceDetector | HumanDetector |
 |-------------|--------------|---------------|
@@ -433,7 +483,7 @@ The following table shows the frames per second (fps) for different image sizes 
 
 ## Notes & Best Practices
 
-1. **Image Format**: Always ensure input images are in the right format. Use mp_jpeg for JPEG decoding from camera.
+1. **Image Format**: Always ensure input images are in the correct format. Use mp_jpeg for JPEG decoding from camera.
 
 2. **Memory Management**: 
    - Close/delete detector objects when no longer needed

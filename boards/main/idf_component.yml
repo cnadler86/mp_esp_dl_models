@@ -19,5 +19,6 @@ dependencies:
     override_path: ../../esp-dl/models/cat_detect
   espressif/color_detect:
     override_path: ../../esp-dl/models/color_detect
+  espressif/quirc: "==1.2.0"
   idf:
     version: ">=5.3.0"

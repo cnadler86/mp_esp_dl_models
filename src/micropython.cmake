@@ -104,6 +104,18 @@ if (MP_DL_COLOR_DETECTOR_ENABLED)
     )
 endif()
 
+if (MP_DL_QR_READER_ENABLED)
+    message(STATUS "Adding QR reader binding")
+    target_compile_definitions(usermod_mp_esp_dl INTERFACE MP_DL_QR_READER_ENABLED=1)
+    add_dependencies(usermod_mp_esp_dl quirc)
+    target_sources(usermod_mp_esp_dl INTERFACE 
+        ${CMAKE_CURRENT_LIST_DIR}/esp_qr_reader.cpp
+    )
+    # Increase MicroPython task stack size for QR code processing
+    message(STATUS "Increasing MICROPY_TASK_STACK_SIZE to 32KB for QR reader support")
+    target_compile_definitions(usermod_mp_esp_dl INTERFACE MICROPY_TASK_STACK_SIZE=32768)
+endif()
+
 # Check if Camera is set or if Camera directory exists two levels up
 if(DEFINED MP_CAMERA_DIR AND EXISTS "${MP_CAMERA_DIR}")
     message(STATUS "Using user-defined MP_CAMERA_DIR: ${MP_CAMERA_DIR}")
