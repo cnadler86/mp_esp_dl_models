@@ -1,4 +1,5 @@
 .vscode
+.venv
 *.code-workspace
 build/
 build*/

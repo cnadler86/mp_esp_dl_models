@@ -12,24 +12,18 @@ struct MP_CocoDetector : public MP_DetectorBase<COCODetect> {
 
 // Constructor
 static mp_obj_t coco_detector_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
-#if CONFIG_COCO_DETECT_MODEL_IN_SDCARD
-    enum { ARG_img_width, ARG_img_height, ARG_pixel_format, ARG_model };
-    static const mp_arg_t allowed_args[] = {
-        { MP_QSTR_width, MP_ARG_INT, {.u_int = 320} },
-        { MP_QSTR_height, MP_ARG_INT, {.u_int = 240} },
-        { MP_QSTR_pixel_format, MP_ARG_INT, {.u_int = dl::image::DL_IMAGE_PIX_TYPE_RGB888} },
-        { MP_QSTR_model, MP_ARG_KW_ONLY | MP_ARG_OBJ, {.u_obj = mp_obj_new_str("models/coco_detect_yolo11n_320_s8_v3.espdl", 42)} },
-    };
-#else
     enum { ARG_img_width, ARG_img_height, ARG_pixel_format, ARG_model, ARG_param_copy };
     static const mp_arg_t allowed_args[] = {
         { MP_QSTR_width, MP_ARG_INT, {.u_int = 320} },
         { MP_QSTR_height, MP_ARG_INT, {.u_int = 240} },
         { MP_QSTR_pixel_format, MP_ARG_INT, {.u_int = dl::image::DL_IMAGE_PIX_TYPE_RGB888} },
+#if CONFIG_COCO_DETECT_MODEL_IN_SDCARD
+        { MP_QSTR_model, MP_ARG_KW_ONLY | MP_ARG_OBJ, {.u_obj = mp_obj_new_str("models/coco_detect_yolo11n_320_s8_v3.espdl", 42)} },
+#else
         { MP_QSTR_model, MP_ARG_KW_ONLY | MP_ARG_INT, {.u_int = CONFIG_DEFAULT_COCO_DETECT_MODEL} },
+#endif
         { MP_QSTR_param_copy, MP_ARG_KW_ONLY | MP_ARG_OBJ, {.u_obj = mp_const_none} },
     };
-#endif
 
     mp_arg_val_t parsed_args[MP_ARRAY_SIZE(allowed_args)];
     mp_arg_parse_all_kw_array(n_args, n_kw, args, MP_ARRAY_SIZE(allowed_args), allowed_args, parsed_args);
@@ -39,7 +33,11 @@ static mp_obj_t coco_detector_make_new(const mp_obj_type_t *type, size_t n_args,
     }
 
 #if CONFIG_COCO_DETECT_MODEL_IN_SDCARD
-    // For SD card models, param_copy is not needed
+    // For SD card models, warn if param_copy is explicitly set since it has no effect
+    if (parsed_args[ARG_param_copy].u_obj != mp_const_none) {
+        mp_printf(&mp_plat_print, "Warning: param_copy parameter has no effect when model is loaded from SD card\n");
+    }
+    
     MP_CocoDetector *self = mp_esp_dl::make_new<MP_CocoDetector, COCODetect>(
         &mp_coco_detector_type, 
         parsed_args[ARG_img_width].u_int, 
@@ -47,7 +45,7 @@ static mp_obj_t coco_detector_make_new(const mp_obj_type_t *type, size_t n_args,
         static_cast<dl::image::pix_type_t>(parsed_args[ARG_pixel_format].u_int),
         mp_obj_str_get_str(parsed_args[ARG_model].u_obj));
 #else
-    // Handle param_copy logic - default based on SPIRAM size
+    // Handle param_copy logic - default to true, but allow auto-detection based on SPIRAM size
     bool param_copy = true;
     if (parsed_args[ARG_param_copy].u_obj != mp_const_none) {
         param_copy = mp_obj_is_true(parsed_args[ARG_param_copy].u_obj);
