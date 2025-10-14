@@ -11,6 +11,7 @@ struct MP_QRReader {
     dl::image::img_t img;
     struct quirc *qr_context;
     uint8_t *grayscale_buffer;
+    bool rgb565_big_endian;
 };
 
 // Helper function to convert RGB888 to grayscale
@@ -22,21 +23,25 @@ static void rgb888_to_grayscale(const uint8_t *rgb, uint8_t *gray, int width, in
 }
 
 // Helper function to convert RGB565 to grayscale
-static void rgb565_to_grayscale(const uint8_t *rgb565, uint8_t *gray, int width, int height) {
+static void rgb565_to_grayscale(const uint8_t *rgb565, uint8_t *gray, int width, int height, bool big_endian = false) {
     const uint16_t *pixels = (const uint16_t *)rgb565;
     for (int i = 0; i < width * height; i++) {
         uint16_t pixel = pixels[i];
-        // Extract RGB components from RGB565
-        uint8_t r = (pixel >> 11) & 0x1F;
-        uint8_t g = (pixel >> 5) & 0x3F;
-        uint8_t b = pixel & 0x1F;
+        uint8_t r, g, b;
         
-        // Scale to 8-bit
-        r = (r * 255) / 31;
-        g = (g * 255) / 63;
-        b = (b * 255) / 31;
+        if (big_endian) {
+            // Big-endian RGB565: RRRRR-GGG GGG-BBBBB (stored as bytes: RRR-RRGGGG, GBBBBB)
+            r = pixel & 0xF8;  // Top 5 bits are R
+            g = ((pixel & 0x7) << 5) | ((pixel & 0xE000) >> 11);  // Middle 6 bits are G
+            b = (pixel & 0x1F00) >> 5;  // Bottom 5 bits are B
+        } else {
+            // Little-endian RGB565: GGGBBBBB RRRRRGGG
+            r = (pixel & 0xF800) >> 8;  // Extract R and scale down from bit 11-15 to 3-7
+            g = (pixel & 0x7E0) >> 3;   // Extract G and scale down from bit 5-10 to 2-7  
+            b = (pixel & 0x1F) << 3;    // Extract B and scale up from bit 0-4 to 3-7
+        }
         
-        // Convert to grayscale
+        // Convert to grayscale using standard luminance formula
         gray[i] = (uint8_t)(0.299f * r + 0.587f * g + 0.114f * b);
     }
 }
@@ -57,9 +62,8 @@ static uint8_t* get_grayscale_data(MP_QRReader *self) {
         
         if (self->img.pix_type == dl::image::DL_IMAGE_PIX_TYPE_RGB888) {
             rgb888_to_grayscale(static_cast<const uint8_t*>(self->img.data), self->grayscale_buffer, self->img.width, self->img.height);
-        } else if (self->img.pix_type == dl::image::DL_IMAGE_PIX_TYPE_RGB565 || 
-                   self->img.pix_type == dl::image::DL_IMAGE_PIX_TYPE_RGB565) {
-            rgb565_to_grayscale(static_cast<const uint8_t*>(self->img.data), self->grayscale_buffer, self->img.width, self->img.height);
+        } else if (self->img.pix_type == dl::image::DL_IMAGE_PIX_TYPE_RGB565) {
+            rgb565_to_grayscale(static_cast<const uint8_t*>(self->img.data), self->grayscale_buffer, self->img.width, self->img.height, self->rgb565_big_endian);
         } else {
             mp_raise_ValueError(MP_ERROR_TEXT("Unsupported pixel format for QR detection"));
         }
@@ -70,11 +74,12 @@ static uint8_t* get_grayscale_data(MP_QRReader *self) {
 
 // Constructor
 static mp_obj_t qr_reader_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
-    enum { ARG_img_width, ARG_img_height, ARG_pixel_format };
+    enum { ARG_img_width, ARG_img_height, ARG_pixel_format, ARG_rgb565_big_endian };
     static const mp_arg_t allowed_args[] = {
         { MP_QSTR_width, MP_ARG_INT, {.u_int = 320} },
         { MP_QSTR_height, MP_ARG_INT, {.u_int = 240} },
         { MP_QSTR_pixel_format, MP_ARG_INT, {.u_int = dl::image::DL_IMAGE_PIX_TYPE_RGB888} },
+        { MP_QSTR_rgb565_big_endian, MP_ARG_BOOL, {.u_bool = true} },
     };
 
     mp_arg_val_t parsed_args[MP_ARRAY_SIZE(allowed_args)];
@@ -88,12 +93,13 @@ static mp_obj_t qr_reader_make_new(const mp_obj_type_t *type, size_t n_args, siz
         mp_raise_msg(&mp_type_RuntimeError, MP_ERROR_TEXT("Failed to create QR context"));
     }
     
-    // Set up image dimensions
+    // Set up image dimensions and settings
     self->img.width = parsed_args[ARG_img_width].u_int;
     self->img.height = parsed_args[ARG_img_height].u_int;
     self->img.pix_type = static_cast<dl::image::pix_type_t>(parsed_args[ARG_pixel_format].u_int);
     self->img.data = nullptr;
     self->grayscale_buffer = nullptr;
+    self->rgb565_big_endian = parsed_args[ARG_rgb565_big_endian].u_bool;
     
     // Configure quirc for the image size
     if (quirc_resize(self->qr_context, self->img.width, self->img.height) < 0) {
@@ -133,6 +139,9 @@ static void qr_reader_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest){
             case MP_QSTR_pixel_format:
                 dest[0] = mp_obj_new_int(self->img.pix_type);
                 break;
+            case MP_QSTR_rgb565_big_endian:
+                dest[0] = mp_obj_new_bool(self->rgb565_big_endian);
+                break;
             default:
                 dest[1] = MP_OBJ_SENTINEL;
         }
@@ -152,6 +161,9 @@ static void qr_reader_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest){
                 break;
             case MP_QSTR_pixel_format:
                 self->img.pix_type = static_cast<dl::image::pix_type_t>(mp_obj_get_int(dest[1]));
+                break;
+            case MP_QSTR_rgb565_big_endian:
+                self->rgb565_big_endian = mp_obj_is_true(dest[1]);
                 break;
             default:
                 return;

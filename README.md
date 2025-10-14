@@ -341,6 +341,7 @@ QRReader(width=320, height=240, pixel_format=espdl.RGB888)
 - `width` (int, optional): Input image width. Default: 320
 - `height` (int, optional): Input image height. Default: 240
 - `pixel_format` (int, optional): Input image pixel format. Default: espdl.RGB888
+- `rgb565_big_endian` (bool, optional): For RGB565 input, specifies if data is big-endian. Default: True.
 
 #### Methods
 
