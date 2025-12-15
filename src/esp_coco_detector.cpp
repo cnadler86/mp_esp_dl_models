@@ -12,7 +12,7 @@ struct MP_CocoDetector : public MP_DetectorBase<COCODetect> {
 
 // Constructor
 static mp_obj_t coco_detector_make_new(const mp_obj_type_t *type, size_t n_args, size_t n_kw, const mp_obj_t *args) {
-    enum { ARG_img_width, ARG_img_height, ARG_pixel_format, ARG_model, ARG_param_copy };
+    enum { ARG_img_width, ARG_img_height, ARG_pixel_format, ARG_model, ARG_param_copy, ARG_lazy_load, ARG_score_thr, ARG_nms_thr };
     static const mp_arg_t allowed_args[] = {
         { MP_QSTR_width, MP_ARG_INT, {.u_int = 320} },
         { MP_QSTR_height, MP_ARG_INT, {.u_int = 240} },
@@ -23,6 +23,9 @@ static mp_obj_t coco_detector_make_new(const mp_obj_type_t *type, size_t n_args,
         { MP_QSTR_model, MP_ARG_KW_ONLY | MP_ARG_INT, {.u_int = CONFIG_DEFAULT_COCO_DETECT_MODEL} },
 #endif
         { MP_QSTR_param_copy, MP_ARG_KW_ONLY | MP_ARG_OBJ, {.u_obj = mp_const_none} },
+        { MP_QSTR_lazy_load, MP_ARG_KW_ONLY | MP_ARG_BOOL, {.u_bool = false} },
+        { MP_QSTR_score_thr, MP_ARG_KW_ONLY | MP_ARG_OBJ, {.u_obj = mp_const_none} },
+        { MP_QSTR_nms_thr, MP_ARG_KW_ONLY | MP_ARG_OBJ, {.u_obj = mp_const_none} },
     };
 
     mp_arg_val_t parsed_args[MP_ARRAY_SIZE(allowed_args)];
@@ -37,6 +40,10 @@ static mp_obj_t coco_detector_make_new(const mp_obj_type_t *type, size_t n_args,
     if (parsed_args[ARG_param_copy].u_obj != mp_const_none) {
         mp_printf(&mp_plat_print, "Warning: param_copy parameter has no effect when model is loaded from SD card\n");
     }
+    // For SD card models, warn if lazy_load is explicitly set since it has no effect
+    if (!parsed_args[ARG_lazy_load].u_bool) {
+        mp_printf(&mp_plat_print, "Warning: lazy_load parameter has no effect when model is loaded from SD card\n");
+    }
     
     MP_CocoDetector *self = mp_esp_dl::make_new<MP_CocoDetector, COCODetect>(
         &mp_coco_detector_type, 
@@ -44,6 +51,19 @@ static mp_obj_t coco_detector_make_new(const mp_obj_type_t *type, size_t n_args,
         parsed_args[ARG_img_height].u_int,
         static_cast<dl::image::pix_type_t>(parsed_args[ARG_pixel_format].u_int),
         mp_obj_str_get_str(parsed_args[ARG_model].u_obj));
+    
+    // Set score_thr and nms_thr for SD card models
+    if (parsed_args[ARG_score_thr].u_obj != mp_const_none) {
+        self->model->set_score_thr(mp_obj_get_float(parsed_args[ARG_score_thr].u_obj));
+    } else {
+        self->model->set_score_thr(coco_detect::Yolo11n::default_score_thr);
+    }
+    
+    if (parsed_args[ARG_nms_thr].u_obj != mp_const_none) {
+        self->model->set_nms_thr(mp_obj_get_float(parsed_args[ARG_nms_thr].u_obj));
+    } else {
+        self->model->set_nms_thr(coco_detect::Yolo11n::default_nms_thr);
+    }
 #else
     // Handle param_copy logic - default to true, but allow auto-detection based on SPIRAM size
     bool param_copy = true;
@@ -56,13 +76,29 @@ static mp_obj_t coco_detector_make_new(const mp_obj_type_t *type, size_t n_args,
         }
     }
 
+    bool lazy_load = parsed_args[ARG_lazy_load].u_bool;
+
     MP_CocoDetector *self = mp_esp_dl::make_new<MP_CocoDetector, COCODetect>(
         &mp_coco_detector_type, 
         parsed_args[ARG_img_width].u_int, 
         parsed_args[ARG_img_height].u_int,
         static_cast<dl::image::pix_type_t>(parsed_args[ARG_pixel_format].u_int),
         static_cast<COCODetect::model_type_t>(parsed_args[ARG_model].u_int),
-        param_copy);
+        param_copy,
+        lazy_load);
+    
+    // Set score_thr and nms_thr using defaults from Yolo11n if not provided
+    if (parsed_args[ARG_score_thr].u_obj != mp_const_none) {
+        self->model->set_score_thr(mp_obj_get_float(parsed_args[ARG_score_thr].u_obj));
+    } else {
+        self->model->set_score_thr(coco_detect::Yolo11n::default_score_thr);
+    }
+    
+    if (parsed_args[ARG_nms_thr].u_obj != mp_const_none) {
+        self->model->set_nms_thr(mp_obj_get_float(parsed_args[ARG_nms_thr].u_obj));
+    } else {
+        self->model->set_nms_thr(coco_detect::Yolo11n::default_nms_thr);
+    }
 #endif
     return MP_OBJ_FROM_PTR(self);
 }
@@ -77,7 +113,56 @@ static MP_DEFINE_CONST_FUN_OBJ_1_CXX(coco_detector_del_obj, coco_detector_del);
 
 // Get and set methods
 static void coco_detector_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest){
-    mp_esp_dl::espdl_obj_property<MP_CocoDetector>(self_in, attr, dest);
+    MP_CocoDetector *self = static_cast<MP_CocoDetector *>(MP_OBJ_TO_PTR(self_in));
+    
+    if (dest[0] == MP_OBJ_NULL) {
+        // Load (read attribute)
+        switch (attr) {
+            case MP_QSTR_width:
+                dest[0] = mp_obj_new_int(self->img.width);
+                break;
+            case MP_QSTR_height:
+                dest[0] = mp_obj_new_int(self->img.height);
+                break;
+            case MP_QSTR_pixel_format:
+                dest[0] = mp_obj_new_int(self->img.pix_type);
+                break;
+            case MP_QSTR_score_thr:
+                dest[0] = mp_obj_new_float(self->model->get_score_thr());
+                break;
+            case MP_QSTR_nms_thr:
+                dest[0] = mp_obj_new_float(self->model->get_nms_thr());
+                break;
+            default:
+                dest[1] = MP_OBJ_SENTINEL;
+        }
+    } else if (dest[1] != MP_OBJ_NULL) {
+        // Store (write attribute)
+        switch (attr) {
+            case MP_QSTR_width:
+                self->img.width = mp_obj_get_int(dest[1]);
+                dest[0] = MP_OBJ_NULL;
+                break;
+            case MP_QSTR_height:
+                self->img.height = mp_obj_get_int(dest[1]);
+                dest[0] = MP_OBJ_NULL;
+                break;
+            case MP_QSTR_pixel_format:
+                self->img.pix_type = static_cast<dl::image::pix_type_t>(mp_obj_get_int(dest[1]));
+                dest[0] = MP_OBJ_NULL;
+                break;
+            case MP_QSTR_score_thr:
+                self->model->set_score_thr(mp_obj_get_float(dest[1]));
+                dest[0] = MP_OBJ_NULL;
+                break;
+            case MP_QSTR_nms_thr:
+                self->model->set_nms_thr(mp_obj_get_float(dest[1]));
+                dest[0] = MP_OBJ_NULL;
+                break;
+            default:
+                return;
+        }
+    }
 }
 
 // classify method

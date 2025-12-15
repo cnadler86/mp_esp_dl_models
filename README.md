@@ -23,11 +23,13 @@ I spent a lot of time and effort to make this. If you find this project useful, 
 The ColorDetector module detects and registers colors by HSV ranges and finds areas in an input image that match those colors. It's useful for simple color-based object detection, tracking, or segmentation tasks.
 
 #### Constructor
+
 ```python
 ColorDetector(width=224, height=224, pixel_format=espdl.RGB888)
 ```
 
 Parameters:
+
 - `width` (int, optional): Input image width. Default: 224
 - `height` (int, optional): Input image height. Default: 224
 - `pixel_format` (int, optional): Input image pixel format. Default: espdl.RGB888
@@ -60,6 +62,7 @@ Parameters:
     - `box`: bounding box [x1, y1, x2, y2]
 
 #### Example
+
 ```python
 from jpeg import Decoder
 from espdl import ColorDetector
@@ -104,6 +107,7 @@ if results:
 ```
 
 #### Notes
+
 - HSV ranges are expected as 0-255 per channel to match the underlying ESP-DL implementation used by the binding.
 - Use `area_threshold` to ignore small noisy detections.
 - Call `enable_morphology()` when the input contains speckle noise to improve results.
@@ -119,12 +123,14 @@ if results:
 ### Precompiled Images
 
 You can find precompiled images in two ways:
+
 1. In the Actions section for passed workflows under artifacts
 2. By forking the repository and manually starting the action
 
 ### Building from Source
 
 1. Clone the required repositories:
+
 ```sh
 git clone --recursive https://github.com/cnadler86/mp_esp_dl_models.git
 git clone https://github.com/cnadler86/micropython-camera-API.git
@@ -136,6 +142,7 @@ There are two ways to enable the different models:
 
 a) Using mpconfigvariant files (recommended):
 The models can be enabled in the board's mpconfigvariant files (e.g., mpconfigvariant_FLASH_16M.cmake). The following flags are available:
+
 - MP_DL_FACE_DETECTOR_ENABLED
 - MP_DL_FACE_RECOGNITION_ENABLED
 - MP_DL_PEDESTRIAN_DETECTOR_ENABLED
@@ -146,11 +153,13 @@ The models can be enabled in the board's mpconfigvariant files (e.g., mpconfigva
 
 b) Using command line flags:
 You can enable models directly through the idf.py command using -D flags:
+
 ```sh
 idf.py -D MP_DL_FACE_RECOGNITION_ENABLED=1 -D MP_DL_CAT_DETECTOR_ENABLED=1 [other flags...]
 ```
 
 Basic build command:
+
 ```sh
 cd mp_esp_dl_models_mixly/boards/
 idf.py -D MICROPY_DIR=<micropython-dir> -D MICROPY_BOARD=<BOARD_NAME> -D MICROPY_BOARD_VARIANT=<BOARD_VARIANT> -B build-<your-build-name> build
@@ -167,6 +176,7 @@ All models support various input pixel formats including RGB888 (default), RGB56
 The pixel format can be set through the constructor's `pixel_format` parameter. This value matches the ESP-DL image format definitions.
 
 ### Pixel Formats
+
 - `espdl.RGB888` (default)
 - `espdl.RGB565`
 - `espdl.GRAYSCALE`
@@ -189,11 +199,13 @@ Note: at the moment, only the CocoDetector supports this feature.
 The FaceDetector module detects faces in images and can optionally provide facial feature points.
 
 #### Constructor
+
 ```python
 FaceDetector(width=320, height=240, pixel_format=espdl.RGB888, features=True)
 ```
 
 **Parameters:**
+
 - `width` (int, optional): Input image width. Default: 320
 - `height` (int, optional): Input image height. Default: 240
 - `pixel_format` (int, optional): Input image pixel format. Default: espdl.RGB888
@@ -219,11 +231,13 @@ FaceDetector(width=320, height=240, pixel_format=espdl.RGB888, features=True)
 The FaceRecognizer module manages a database of faces and can recognize previously enrolled faces.
 
 #### Constructor
+
 ```python
 FaceRecognizer(width=320, height=240, pixel_format=espdl.RGB888, features=True, db_path="face.db", model=None)
 ```
 
 **Parameters:**
+
 - `width` (int, optional): Input image width. Default: 320
 - `height` (int, optional): Input image height. Default: 240
 - `pixel_format` (int, optional): Input image pixel format. Default: espdl.RGB888
@@ -278,11 +292,13 @@ FaceRecognizer(width=320, height=240, pixel_format=espdl.RGB888, features=True, 
 The HumanDetector module detects people in images. The CatDetector does the same for cats. Both modules provide bounding boxes for detected objects.
 
 #### Constructor
+
 ```python
 HumanDetector(width=320, height=240, pixel_format=espdl.RGB888) # For cats use CatDetector
 ```
 
 **Parameters:**
+
 - `width` (int, optional): Input image width. Default: 320
 - `height` (int, optional): Input image height. Default: 240
 - `pixel_format` (int, optional): Input image pixel format. Default: espdl.RGB888
@@ -306,11 +322,13 @@ HumanDetector(width=320, height=240, pixel_format=espdl.RGB888) # For cats use C
 The ImageNet module classifies images into predefined categories.
 
 #### Constructor
+
 ```python
 ImageNet(width=320, height=240, pixel_format=espdl.RGB888)
 ```
 
 **Parameters:**
+
 - `width` (int, optional): Input image width. Default: 320
 - `height` (int, optional): Input image height. Default: 240
 - `pixel_format` (int, optional): Input image pixel format. Default: espdl.RGB888
@@ -333,11 +351,13 @@ ImageNet(width=320, height=240, pixel_format=espdl.RGB888)
 The `QRReader` module detects and decodes QR codes in images.
 
 #### Constructor
+
 ```python
 QRReader(width=320, height=240, pixel_format=espdl.RGB888)
 ```
 
 **Parameters:**
+
 - `width` (int, optional): Input image width. Default: 320
 - `height` (int, optional): Input image height. Default: 240
 - `pixel_format` (int, optional): Input image pixel format. Default: espdl.RGB888
@@ -361,6 +381,7 @@ QRReader(width=320, height=240, pixel_format=espdl.RGB888)
   - `box`: bounding box as tuple `(xmin, ymin, xmax, ymax)`
 
 #### Example
+
 ```python
 from espdl import QRReader
 from jpeg import Decoder
@@ -377,16 +398,19 @@ if results:
         print("corners:", r['corners'])
         print("version:", r['version'], "ecc:", r['ecc_level'])
 ```
+
 ### COCO Detector
 
 The COCO Detector module detects objects in images using the COCO dataset.
 
 #### Constructor
+
 ```python
-CocoDetector(width=320, height=240, pixel_format=espdl.RGB888, model=CONFIG_DEFAULT_COCO_DETECT_MODEL, param_copy=None)
+CocoDetector(width=320, height=240, pixel_format=espdl.RGB888, model=CONFIG_DEFAULT_COCO_DETECT_MODEL, param_copy=None, lazy_load=False, score_thr=None, nms_thr=None)
 ```
 
 **Parameters:**
+
 - `width` (int, optional): Input image width. Default: 320
 - `height` (int, optional): Input image height. Default: 240
 - `pixel_format` (int, optional): Input image pixel format. Default: espdl.RGB888
@@ -394,8 +418,12 @@ CocoDetector(width=320, height=240, pixel_format=espdl.RGB888, model=CONFIG_DEFA
   - CONFIG_COCO_DETECT_MODEL_IN_FLASH_RODATA: (int, optional): COCO detection model to use. Default: CONFIG_DEFAULT_COCO_DETECT_MODEL
   - CONFIG_COCO_DETECT_MODEL_IN_SDCARD: (str, optional): Full path to the COCO detection model to use. Default: "models/coco_detect_yolo11n_320_s8_v3.espdl"
 - `param_copy` (bool, optional): **Only available for flash-stored models (not SD card)**. Controls whether model parameters are copied to memory during initialization. When `None` (default), automatically determines based on available SPIRAM: if < 7MB SPIRAM, sets to `False` for memory efficiency; otherwise `True` for performance. Set explicitly to `True` for better performance with sufficient memory, or `False` to save memory at the cost of some performance.
+- `lazy_load` (bool, optional): **Only available for flash-stored models (not SD card)**. Controls whether the model is loaded immediately (`False`, default) or on first use (`True`). Lazy loading can reduce initialization time and memory usage until the model is actually needed.
+- `score_thr` (float, optional): Detection score threshold (0.0-1.0). Detections with scores below this threshold are filtered out. When `None` (default), uses 0.25
+- `nms_thr` (float, optional): Non-maximum suppression threshold (0.0-1.0) for removing overlapping detections. Higher values allow more overlapping boxes. When `None` (default), uses 0.7
 
 #### Methods
+
 - **run(framebuffer)**
   
   Detects objects in the provided image.
@@ -409,9 +437,33 @@ CocoDetector(width=320, height=240, pixel_format=espdl.RGB888, model=CONFIG_DEFA
   - `box`: Bounding box coordinates [x1, y1, x2, y2]
   - `category`: Detected object class id
 
+#### Attributes
+
+The CocoDetector supports the following read/write attributes:
+
+- `width` (int): Input image width
+- `height` (int): Input image height
+- `pixel_format` (int): Input image pixel format
+- `score_thr` (float): Detection score threshold (0.0-1.0)
+- `nms_thr` (float): Non-maximum suppression threshold (0.0-1.0)
+
+**Example:**
+
+```python
+detector = CocoDetector(width=320, height=240)
+# Read current thresholds
+print(detector.score_thr)  # 0.25
+print(detector.nms_thr)    # 0.7
+
+# Adjust thresholds dynamically
+detector.score_thr = 0.5  # Higher threshold = fewer but more confident detections
+detector.nms_thr = 0.45   # Lower threshold = less overlapping boxes
+```
+
 ## Usage Examples
 
 ### Face Detection Example
+
 ```python
 from espdl import FaceDetector
 import camera
@@ -436,6 +488,7 @@ if results:
 ```
 
 ### Face Recognition Example
+
 ```python
 from espdl import FaceRecognizer
 import camera
@@ -465,6 +518,7 @@ if results:
 ```
 
 ## Benchmark Results
+
 The following table shows the frames per second (fps) for different image sizes and models. The results are based on tests with a 2MP camera and an ESP32S3.
 
 | Frame Size  | FaceDetector | HumanDetector |
@@ -503,5 +557,8 @@ The following table shows the frames per second (fps) for different image sizes 
    - **Automatic mode** (recommended): Leave `param_copy=None` to let the system decide based on available SPIRAM
    - **Memory-constrained systems**: Use `param_copy=False` to save memory
    - **Performance-oriented systems**: Use `param_copy=True` for faster inference
-   - **SD card models**: The `param_copy` parameter is not available as it's automatically handled by the system
+   - **Lazy loading**: Use `lazy_load=True` to defer model loading until first use (default is `False` for immediate loading)
+   - **Detection tuning**: Adjust `score_thr` (default 0.25) to control detection sensitivity - lower values detect more but may include false positives
+   - **Overlap control**: Adjust `nms_thr` (default 0.7) to control how overlapping detections are merged - higher values keep more overlapping boxes
+   - **SD card models**: Parameters `param_copy` and `lazy_load` have no effect for SD card models (warnings will be shown if set)
 

@@ -3,6 +3,9 @@ include(${MICROPY_DIR}/py/py.cmake)
 add_library(usermod_mp_esp_dl INTERFACE)
 add_dependencies(usermod_mp_esp_dl esp-dl)
 
+# Set C++20 standard for ESP-DL (required for concepts/requires clauses)
+target_compile_features(usermod_mp_esp_dl INTERFACE cxx_std_20)
+
 target_include_directories(usermod_mp_esp_dl INTERFACE
     ${CMAKE_CURRENT_LIST_DIR}
 )
