@@ -9,6 +9,7 @@ on:
       - 'src/**'
       - '.github/workflows/*.yml'
       - 'boards/**'
+      - 'esp-dl'
     tags-ignore:
       - 'v*'
   pull_request:
@@ -17,6 +18,8 @@ on:
     paths:
       - 'src/**'
       - '.github/workflows/*.yml'
+      - 'boards/**'
+      - 'esp-dl'
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
@@ -28,6 +31,7 @@ env:
   ARTIFACTS_DIR: ~/artifacts
   MPY_VERSION: v1.29.0
   IDF_VERSION: v5.5.4
+  IDF_CCACHE_ENABLE: "1"
 
 jobs:
   setup-environment:
@@ -37,14 +41,14 @@ jobs:
         id: cache_esp_idf
         uses: actions/cache@v4
         with:
-          lookup-only: true
           path: |
             ${{ env.ESP_IDF_DIR }}
             ~/.espressif/
             ~/.cache/pip/
             ${{ env.MICROPYTHON_DIR }}
-          key: mpy-${{ env.MPY_VERSION }}-idf-${{ env.IDF_VERSION }}
-          restore-keys: mpy-${{ env.MPY_VERSION }}-
+          key: mpy-${{ env.MPY_VERSION }}-idf-${{ env.IDF_VERSION }}-esp32s3-v1
+          restore-keys: |
+            mpy-${{ env.MPY_VERSION }}-idf-${{ env.IDF_VERSION }}-
 
       - name: Install dependencies (if not cached)
         if: steps.cache_esp_idf.outputs.cache-hit != 'true'
@@ -52,21 +56,25 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y git wget flex bison gperf python3 python3-pip python3-venv cmake ninja-build ccache libffi-dev libssl-dev dfu-util libusb-1.0-0
 
+      - name: Set up ESP-IDF (if not cached)
+        if: steps.cache_esp_idf.outputs.cache-hit != 'true'
+        run: |
+          rm -rf ${{ env.ESP_IDF_DIR }}
+          git clone --depth 1 --branch ${{ env.IDF_VERSION }} https://github.com/espressif/esp-idf.git ${{ env.ESP_IDF_DIR }}
+          git -C ${{ env.ESP_IDF_DIR }} submodule update --init --recursive --filter=tree:0
+          cd ${{ env.ESP_IDF_DIR }} && ./install.sh esp32s3
+
       - name: Clone MicroPython (if not cached)
         if: steps.cache_esp_idf.outputs.cache-hit != 'true'
         run: |
+          rm -rf ${{ env.MICROPYTHON_DIR }}
           git clone --depth 1 --branch ${{ env.MPY_VERSION }} https://github.com/micropython/micropython.git ${{ env.MICROPYTHON_DIR }}
           cd ${{ env.MICROPYTHON_DIR }}
           git submodule update --init --depth 1 lib/micropython-lib lib/berkeley-db-1.xx lib/libffi
           make -C mpy-cross -j$(nproc)
+          source ${{ env.ESP_IDF_DIR }}/export.sh
           make -C ports/esp32 BOARD=ESP32_GENERIC_S3 submodules
-
-      - name: Set up ESP-IDF (if not cached)
-        if: steps.cache_esp_idf.outputs.cache-hit != 'true'
-        run: |
-          git clone --depth 1 --branch ${{ env.IDF_VERSION }} https://github.com/espressif/esp-idf.git ${{ env.ESP_IDF_DIR }}
-          git -C ${{ env.ESP_IDF_DIR }} submodule update --init --recursive --filter=tree:0
-          cd ${{ env.ESP_IDF_DIR }} && ./install.sh esp32s3
+          rm -rf ${{ env.MICROPYTHON_DIR }}/ports/esp32/build-*
 
   build:
     needs: setup-environment
@@ -82,16 +90,27 @@ jobs:
           - ESP32_GENERIC_S3-SPIRAM_OCT@XIAO_ESP32S3
 
     steps:
-      - name: Cache ESP-IDF and MicroPython
-        uses: actions/cache@v4
+      - name: Restore ESP-IDF and MicroPython cache
+        uses: actions/cache/restore@v4
         with:
+          fail-on-cache-miss: true
           path: |
             ${{ env.ESP_IDF_DIR }}
             ~/.espressif/
             ~/.cache/pip/
             ${{ env.MICROPYTHON_DIR }}
-          key: mpy-${{ env.MPY_VERSION }}-idf-${{ env.IDF_VERSION }}
-          restore-keys: mpy-${{ env.MPY_VERSION }}-
+          key: mpy-${{ env.MPY_VERSION }}-idf-${{ env.IDF_VERSION }}-esp32s3-v1
+
+      - name: Cache ccache and Espressif component downloads
+        uses: actions/cache@v4
+        with:
+          path: |
+            ~/.ccache
+            ~/.cache/Espressif
+          key: ccache-${{ env.MPY_VERSION }}-${{ env.IDF_VERSION }}-${{ matrix.board }}-${{ github.sha }}
+          restore-keys: |
+            ccache-${{ env.MPY_VERSION }}-${{ env.IDF_VERSION }}-${{ matrix.board }}-
+            ccache-${{ env.MPY_VERSION }}-${{ env.IDF_VERSION }}-
 
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -102,8 +121,8 @@ jobs:
         run: |
           source ${{ env.ESP_IDF_DIR }}/export.sh
           cd ${{ github.workspace }} && cd ..
-          git clone --recursive https://github.com/cnadler86/micropython-camera-API.git
-          git clone https://github.com/cnadler86/mp_jpeg.git
+          git clone --depth 1 --recursive --shallow-submodules https://github.com/cnadler86/micropython-camera-API.git
+          git clone --depth 1 https://github.com/cnadler86/mp_jpeg.git
 
           cd ${{ github.workspace }}/boards/
 
@@ -115,20 +134,24 @@ jobs:
               IDF_CMD="$IDF_CMD -D MICROPY_BOARD_VARIANT=$BOARD_VARIANT"
           fi
           if [ -n "${CAMERA_MODEL}" ]; then
-              echo "FW_NAME=${BUILD_TARGET}-${CAMERA_MODEL}" >> $GITHUB_ENV
+              FW_NAME="${BUILD_TARGET}-${CAMERA_MODEL}"
               FINAL_CMD="${IDF_CMD} -D MICROPY_CAMERA_MODEL=${CAMERA_MODEL} build"
           else
-              echo "FW_NAME=${BUILD_TARGET}" >> $GITHUB_ENV
+              FW_NAME="${BUILD_TARGET}"
               FINAL_CMD="${IDF_CMD} build"
           fi
+          echo "FW_NAME=${FW_NAME}" >> "$GITHUB_ENV"
 
           eval "$FINAL_CMD"
 
-          cd build-$BUILD_TARGET
+          cd "build-$BUILD_TARGET"
           python ${{ env.MICROPYTHON_DIR }}/ports/esp32/makeimg.py sdkconfig bootloader/bootloader.bin partition_table/partition-table.bin micropython.bin firmware.bin micropython.uf2
 
           mkdir -p ${{ env.ARTIFACTS_DIR }}
-          mv firmware.bin ${{ env.ARTIFACTS_DIR }}/firmware-${{ env.FW_NAME }}.bin
+          mv firmware.bin ${{ env.ARTIFACTS_DIR }}/firmware-${FW_NAME}.bin
+          mv micropython.uf2 ${{ env.ARTIFACTS_DIR }}/micropython-${FW_NAME}.uf2
+          ls -lh ${{ env.ARTIFACTS_DIR }}
+          ccache -s || true
 
       - name: Upload firmware artifact
         uses: actions/upload-artifact@v4
@@ -141,7 +164,6 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: build-logs-${{ matrix.board }}
-          path: |
-            ${{ github.workspace }}/boards/build-${{ matrix.board }}/log/
+          name: build-logs-${{ env.FW_NAME || strategy.job-index }}
+          path: ${{ github.workspace }}/boards/build-*/log/
           retention-days: 5

@@ -64,7 +64,7 @@ For manual control or understanding the underlying process:
 ```bash
 # Step 1: Create a directory with your models
 mkdir temp_models
-cp ./esp-dl/models/coco_detect/models/s3/coco_detect_yolo11n_320_s8_v3.espdl temp_models/
+cp ./esp-dl/models/coco_detect/models/s3/coco_detect_yolo11n_320_s8_v1.espdl temp_models/
 # Add more models as needed...
 
 # Step 2: Create LittleFS image
@@ -80,7 +80,7 @@ rm -rf temp_models models.img
 **Key parameters:**
 - `--block-size=4096`: LittleFS block size (must match MicroPython VfsLfs2 expectations)
 - `--block-count=2048`: Total blocks = 8MB partition / 4KB = 2048 blocks
-- `0x400000`: Flash offset from partition table (must match models partition)
+- `0x500000`: Flash offset from partition table (must match models partition)
 
 #### Automatic script (`flash_models_littlefs.py`):
 
@@ -101,6 +101,9 @@ python3 flash_models_littlefs.py
 
 # List all available models
 python3 flash_models_littlefs.py --list
+
+# Recommended compact S3 suite (9 models, ~6.74 MB)
+python3 flash_models_littlefs.py --port COM3 --preset s3-suite
 
 # Quick flash specific categories
 python3 flash_models_littlefs.py --models coco,face

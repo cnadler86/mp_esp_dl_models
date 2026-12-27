@@ -61,7 +61,7 @@ git clone --recursive https://github.com/cnadler86/mp_esp_dl_models.git
 Building inside a native WSL2 ext4 directory (e.g. `~/mixly`) avoids the slow Windows NTFS bind mount and reuses a persistent Docker `ccache` volume:
 
 ```sh
-cd ~/mixly/mp_esp_dl_models_mixly
+cd ~/mixly/mp_esp_dl_models
 ./build_docker.sh ESP32_GENERIC_S3 DL_PART FREENOVE_ESP32S3_CAM
 ```
 
@@ -81,7 +81,7 @@ Output firmware is written to `boards/build-ESP32_GENERIC_S3-DL_PART-FREENOVE_ES
 |------|------|--------|------|---------|
 | `nvs` | data/nvs | `0x9000` | `0x6000` (24 KB) | Wi-Fi / NVS config |
 | `phy_init` | data/phy | `0xf000` | `0x1000` (4 KB) | RF calibration |
-| `factory` | app/factory | `0x10000` | `0x4F0000` (4.94 MB) | MicroPython + all 13 bindings + Camera + JPEG |
+| `factory` | app/factory | `0x10000` | `0x4F0000` (4.94 MB) | MicroPython + ESP-DL bindings (12 enabled by default) + Camera + JPEG |
 | `models` | data/0xff | `0x500000` | `0x800000` (8.00 MB) | LittleFS image with `.espdl` models |
 | `vfs` | data/fat | `0xD00000` | `0x300000` (3.00 MB) | MicroPython root filesystem |
 
@@ -144,7 +144,13 @@ python -m mpremote connect COM4 cp examples/CameraSettings.html :CameraSettings.
 python -m mpremote connect COM4 cp examples/CameraSettings.py :CameraSettings.py
 ```
 
-Configure `WIFI_SSID` / `WIFI_PASSWORD` in `CameraSettings.py` (or leave defaults to start the built-in AP `ESP32S3-Vision` / `esp32password`), then run it. Features:
+Configure `WIFI_SSID` / `WIFI_PASSWORD` in `CameraSettings.py`, leave defaults to start the built-in AP (`ESP32S3-Vision` / `esp32password`), or pass credentials directly from the CLI:
+
+```sh
+python -m mpremote connect COM4 exec "import CameraSettings; CameraSettings.run('YOUR_SSID', 'YOUR_PASSWORD')"
+```
+
+Features:
 - Responsive `<canvas>` overlay aligned to the MJPEG stream (`ResizeObserver`)
 - Automatic `/models` mount and dynamic model dropdown (`/get_models`)
 - Live `score_thr` / `nms_thr` sliders, detection pause toggle, FPS / detection count / motion alert badges

@@ -6,7 +6,7 @@ set(SDKCONFIG_DEFAULTS
 )
 
 list(APPEND MICROPY_DEF_BOARD
-    MICROPY_HW_BOARD_NAME="Generic ESP32S3 module 16MB flash with Octal-SPIRAM"
+    "MICROPY_HW_BOARD_NAME=\"Generic ESP32S3 module 16MB flash with Octal-SPIRAM\""
 )
 
 # set(MP_DL_FACE_RECOGNITION_ENABLED 1)
