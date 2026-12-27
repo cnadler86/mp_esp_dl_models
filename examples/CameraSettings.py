@@ -132,7 +132,7 @@ def create_model(name, width, height):
         return None
     cls = getattr(espdl, name)
     if name == "ColorDetector":
-        m = cls(width, height, espdl.RGB888)
+        m = cls(width, height, pixel_format=espdl.RGB888)
         m.register_color((0, 100, 100), (10, 255, 255), "red", 256)
         m.register_color((20, 100, 100), (35, 255, 255), "yellow", 256)
         m.register_color((40, 80, 80), (85, 255, 255), "green", 256)
@@ -140,12 +140,12 @@ def create_model(name, width, height):
         m.enable_morphology(5)
         return m
     if name == "MotionDetector":
-        return cls(width, height, espdl.RGB888, stride=8, threshold=18)
+        return cls(width, height, pixel_format=espdl.RGB888, stride=8, threshold=18)
     if name == "QRReader":
-        return cls(width, height, espdl.RGB888)
+        return cls(width, height, pixel_format=espdl.RGB888)
     if name == "FaceRecognizer":
-        return cls(width, height, espdl.RGB888, db_path="/face.db")
-    return cls(width, height, espdl.RGB888)
+        return cls(width, height, pixel_format=espdl.RGB888, db_path="/face.db")
+    return cls(width, height, pixel_format=espdl.RGB888)
 
 
 def format_results(model_name, model_obj, raw):
@@ -223,17 +223,20 @@ def format_results(model_name, model_obj, raw):
     return {"boxes": boxes, "motion": motion_pts}
 
 
-def connect_wifi():
-    if WIFI_SSID and WIFI_SSID != "<yourSSID>":
+def connect_wifi(ssid=None, password=None):
+    target_ssid = WIFI_SSID if ssid is None else ssid
+    target_password = WIFI_PASSWORD if password is None else password
+    if target_ssid and target_ssid != "<yourSSID>":
         sta = network.WLAN(network.STA_IF)
         sta.active(True)
-        sta.connect(WIFI_SSID, WIFI_PASSWORD)
+        sta.connect(target_ssid, target_password)
         start = time.time()
         while not sta.isconnected() and (time.time() - start) < WIFI_CONNECT_TIMEOUT_S:
             time.sleep(0.5)
         if sta.isconnected():
+            network.WLAN(network.AP_IF).active(False)
             ip = sta.ifconfig()[0]
-            print(f"[WIFI] Connected to {WIFI_SSID} -> http://{ip}")
+            print(f"[WIFI] Connected to {target_ssid} -> http://{ip}")
             return ip
         print("[WIFI] STA connection timed out.")
         sta.active(False)
@@ -360,12 +363,15 @@ async def stream_camera(writer):
 
         while True:
             frame = await cam.acapture()
-            if not frame:
+            if not frame or len(frame) < 4 or frame[0] != 0xFF or frame[1] != 0xD8:
                 await asyncio.sleep_ms(5)
                 continue
 
-            writer.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(frame))
-            writer.write(frame)
+            jpg = bytes(frame)
+            w, h = cam.pixel_width, cam.pixel_height
+
+            writer.write(b"--frame\r\nContent-Type: image/jpeg\r\nContent-Length: %d\r\n\r\n" % len(jpg))
+            writer.write(jpg)
             writer.write(b"\r\n")
             await writer.drain()
 
@@ -378,11 +384,10 @@ async def stream_camera(writer):
 
             if detection_enabled and active_model is not None and not model_lock:
                 try:
-                    w, h = cam.pixel_width, cam.pixel_height
                     if active_model.width != w or active_model.height != h:
                         active_model.width = w
                         active_model.height = h
-                    rgb = decoder.decode(frame)
+                    rgb = decoder.decode(jpg)
                     raw = active_model.run(rgb)
                     formatted = format_results(active_model_name, active_model, raw)
                     latest_payload = {
@@ -398,8 +403,8 @@ async def stream_camera(writer):
                     await asyncio.sleep_ms(50)
             else:
                 latest_payload = {
-                    "width": cam.pixel_width,
-                    "height": cam.pixel_height,
+                    "width": w,
+                    "height": h,
                     "model": active_model_name,
                     "fps": round(fps_smooth, 1),
                     "motion": 0,
@@ -516,20 +521,24 @@ async def handle_client(reader, writer):
             pass
 
 
-async def start_server():
-    ip = connect_wifi()
+async def start_server(ssid=None, password=None):
+    ip = connect_wifi(ssid, password)
     server = await asyncio.start_server(handle_client, "0.0.0.0", 80)
     print(f"[HTTP] Server running on http://{ip}")
     while True:
         await asyncio.sleep(3600)
 
 
-if __name__ == "__main__":
+def run(ssid=None, password=None):
     try:
-        asyncio.run(start_server())
+        asyncio.run(start_server(ssid=ssid, password=password))
     except KeyboardInterrupt:
         try:
             cam.deinit()
         except Exception:
             pass
         print("Server stopped.")
+
+
+if __name__ == "__main__":
+    run()
