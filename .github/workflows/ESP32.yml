@@ -39,7 +39,7 @@ jobs:
     steps:
       - name: Cache ESP-IDF and MicroPython
         id: cache_esp_idf
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ${{ env.ESP_IDF_DIR }}
@@ -91,7 +91,7 @@ jobs:
 
     steps:
       - name: Restore ESP-IDF and MicroPython cache
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           fail-on-cache-miss: true
           path: |
@@ -102,7 +102,7 @@ jobs:
           key: mpy-${{ env.MPY_VERSION }}-idf-${{ env.IDF_VERSION }}-esp32s3-v1
 
       - name: Cache ccache and Espressif component downloads
-        uses: actions/cache@v4
+        uses: actions/cache@v6
         with:
           path: |
             ~/.ccache
@@ -113,7 +113,7 @@ jobs:
             ccache-${{ env.MPY_VERSION }}-${{ env.IDF_VERSION }}-
 
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
         with:
           submodules: recursive
 
@@ -154,7 +154,7 @@ jobs:
           ccache -s || true
 
       - name: Upload firmware artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: firmware-${{ env.MPY_VERSION }}-${{ env.FW_NAME }}
           path: ${{ env.ARTIFACTS_DIR }}/**
@@ -162,7 +162,7 @@ jobs:
 
       - name: Upload build logs on failure
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: build-logs-${{ env.FW_NAME || strategy.job-index }}
           path: ${{ github.workspace }}/boards/build-*/log/
