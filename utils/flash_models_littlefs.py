@@ -41,14 +41,6 @@ PRESETS = {
         "hand_gesture_recognition/mobilenetv2_0_5_128_128_gesture.espdl",
         "coco_detect/coco_detect_yolo11n_320_s8_v1.espdl",
     ],
-    "s3-pose": [
-        "human_face_detect/human_face_detect_msr_s8_v1.espdl",
-        "human_face_detect/human_face_detect_mnp_s8_v1.espdl",
-        "pedestrian_detect/pedestrian_detect_pico_s8_v1.espdl",
-        "hand_detect/espdet_pico_224_224_hand.espdl",
-        "hand_gesture_recognition/mobilenetv2_0_5_128_128_gesture.espdl",
-        "coco_pose/coco_pose_yolo11n_pose_s8_v2.espdl",
-    ],
     "s3-vision": [
         "human_face_detect/human_face_detect_msr_s8_v1.espdl",
         "human_face_detect/human_face_detect_mnp_s8_v1.espdl",

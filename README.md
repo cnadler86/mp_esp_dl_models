@@ -27,7 +27,7 @@ All neural models support loading from **MicroPython VFS / LittleFS** (via `CONF
 | `HandDetector` | `MP_DL_HAND_DETECTOR_ENABLED` | ESPDet-Pico (`0.47 MB`) | Hand detection |
 | `HandGestureRecognizer` | `MP_DL_HAND_GESTURE_ENABLED` | Hand + MobileNetV2 (`0.47 + 0.75 MB`) | Hand detection + gesture classification |
 | `CocoDetector` | `MP_DL_COCO_DETECTOR_ENABLED` | YOLO11n-320 (`2.73 MB`) | 80-class COCO object detection |
-| `PoseDetector` | `MP_DL_POSE_DETECTOR_ENABLED` | YOLO11n-Pose (`2.97 MB`) | 17-keypoint human pose estimation |
+| `PoseDetector` | `MP_DL_POSE_DETECTOR_ENABLED` | YOLO11n-Pose (`2.97 MB`) | 17-keypoint human pose estimation (optional; disabled by default on ESP32-S3 `DL_PART` — see note below) |
 | `ImageNet` | `MP_DL_IMAGENET_CLS_ENABLED` | MobileNetV2 (`3.44 MB`) | ImageNet classification |
 | `ColorDetector` | `MP_DL_COLOR_DETECTOR_ENABLED` | OpenCV-mobile (no `.espdl`) | HSV color blob detection + morphology |
 | `MotionDetector` | `MP_DL_MOTION_DETECTOR_ENABLED` | Built-in (no `.espdl`) | Frame-diff motion point counter |
@@ -53,19 +53,24 @@ Clone the three companion repositories into the same parent directory:
 git clone --depth 1 --branch v1.29.0 https://github.com/micropython/micropython.git
 git clone --recursive https://github.com/cnadler86/micropython-camera-API.git
 git clone https://github.com/cnadler86/mp_jpeg.git
-git clone --recursive https://github.com/NC-Consulting/mp_esp_dl_models_mixly.git
+git clone --recursive https://github.com/cnadler86/mp_esp_dl_models.git
+```
+
+### WSL2 / Linux / macOS (recommended on Windows for fast builds)
+
+Building inside a native WSL2 ext4 directory (e.g. `~/mixly`) avoids the slow Windows NTFS bind mount and reuses a persistent Docker `ccache` volume:
+
+```sh
+cd ~/mixly/mp_esp_dl_models_mixly
+./build_docker.sh ESP32_GENERIC_S3 DL_PART FREENOVE_ESP32S3_CAM
 ```
 
 ### Windows (PowerShell)
 
+`build_docker.ps1` stores the CMake/Ninja build tree and `ccache` inside named Docker volumes and copies the final images back to `boards/$BuildName/`:
+
 ```powershell
 .\build_docker.ps1 -Board ESP32_GENERIC_S3 -Variant DL_PART -CameraModel FREENOVE_ESP32S3_CAM
-```
-
-### Linux / macOS
-
-```sh
-./build_docker.sh ESP32_GENERIC_S3 DL_PART FREENOVE_ESP32S3_CAM
 ```
 
 Output firmware is written to `boards/build-ESP32_GENERIC_S3-DL_PART-FREENOVE_ESP32S3_CAM/firmware.bin` (~4.3 MB, fits in the `0x4F0000` `factory` partition with ~15% free).
@@ -95,7 +100,9 @@ python utils/flash_models_littlefs.py --list
 python utils/flash_models_littlefs.py --port COM3 --preset s3-suite
 ```
 
-Available presets: `s3-suite` (face, face rec, human, cat, dog, hand, gesture, coco 320), `s3-pose` (face, human, hand, gesture, YOLO11n-Pose), `s3-vision` (face, coco 320, ImageNet).
+Available presets: `s3-suite` (face, face rec, human, cat, dog, hand, gesture, coco 320), `s3-vision` (face, coco 320, ImageNet).
+
+> **Why `PoseDetector` (`coco_pose` / `s3-pose`) is disabled by default on ESP32-S3:** According to upstream `esp-dl` benchmarks, `yolo11n_pose_s8_v2_s3` (640×640) takes `~4.4 s/frame` (`51.3 + 4371.2 + 7.7 ms`, ~0.23 FPS) on ESP32-S3, and the upstream README advises against loading it from sdcard/VFS when PSRAM is smaller than 16 MB. The binding (`src/esp_pose_detector.cpp`) remains available if you explicitly enable `MP_DL_POSE_DETECTOR_ENABLED` in `mpconfigvariant_DL_PART.cmake`.
 
 ## Quick Usage Examples
 

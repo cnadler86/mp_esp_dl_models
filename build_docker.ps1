@@ -26,14 +26,14 @@ Write-Host "  Camera model: $CameraModel"
 Write-Host "  Build dir:    boards/$BuildName"
 Write-Host "=============================================="
 
-$CleanCmd = if ($Clean) { "rm -rf /workspace/$RepoName/boards/$BuildName" } else { "true" }
+$CleanCmd = if ($Clean) { "rm -rf /build/$BuildName" } else { "true" }
 $VariantFlag = if ($Variant) { "-D MICROPY_BOARD_VARIANT=$Variant" } else { "" }
 $CameraFlag = if ($CameraModel) { "-D MICROPY_CAMERA_MODEL=$CameraModel" } else { "" }
 
 $InnerScript = @"
 set -e
-git config --global --add safe.directory '*'
 export HOME=/tmp
+git config --global --add safe.directory '*'
 . /opt/esp/idf/export.sh
 
 if [ ! -f /workspace/micropython/mpy-cross/build/mpy-cross ]; then
@@ -43,14 +43,19 @@ if [ ! -f /workspace/micropython/mpy-cross/build/mpy-cross ]; then
     make -C mpy-cross -j`$(nproc)
 fi
 
-cd /workspace/micropython/ports/esp32
-make BOARD=$Board submodules
+if [ ! -d /workspace/micropython/ports/esp32/managed_components ] && [ ! -d /workspace/$RepoName/boards/managed_components ]; then
+    cd /workspace/micropython/ports/esp32
+    make BOARD=$Board submodules
+else
+    echo '>>> Skipping redundant MicroPython submodules check (managed_components already present)'
+fi
 
 $CleanCmd
+mkdir -p /build/$BuildName
 cd /workspace/$RepoName/boards
-idf.py -D MICROPY_DIR=/workspace/micropython -D MICROPY_BOARD=$Board $VariantFlag $CameraFlag -B $BuildName build
+idf.py -D MICROPY_DIR=/workspace/micropython -D MICROPY_BOARD=$Board $VariantFlag $CameraFlag -B /build/$BuildName build
 
-cd $BuildName
+cd /build/$BuildName
 python /workspace/micropython/ports/esp32/makeimg.py \
     sdkconfig \
     bootloader/bootloader.bin \
@@ -58,6 +63,9 @@ python /workspace/micropython/ports/esp32/makeimg.py \
     micropython.bin \
     firmware.bin \
     micropython.uf2
+
+mkdir -p /workspace/$RepoName/boards/$BuildName
+cp -f firmware.bin micropython.bin micropython.uf2 /workspace/$RepoName/boards/$BuildName/
 
 echo '>>> Build complete:'
 ls -lh firmware.bin micropython.bin micropython.uf2
@@ -67,7 +75,11 @@ ls -lh firmware.bin micropython.bin micropython.uf2
 $InnerScript = $InnerScript -replace "`r`n", "`n"
 
 docker run --rm `
+    -e CCACHE_DIR=/ccache `
+    -e IDF_CCACHE_ENABLE=1 `
     -v "${ParentDir}:/workspace" `
+    -v "mp-espdl-build:/build" `
+    -v "mp-espdl-ccache:/ccache" `
     -v "mp-espdl-idf-cache:/root/.cache" `
     -v "mp-espdl-comp-cache:/tmp/.cache" `
     $Image `

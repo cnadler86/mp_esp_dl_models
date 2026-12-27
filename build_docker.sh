@@ -19,13 +19,16 @@ CAMERA_FLAG=""
 [ -n "$CAMERA_MODEL" ] && CAMERA_FLAG="-D MICROPY_CAMERA_MODEL=${CAMERA_MODEL}"
 
 docker run --rm \
+    -e CCACHE_DIR=/ccache \
+    -e IDF_CCACHE_ENABLE=1 \
     -v "${PARENT_DIR}:/workspace" \
+    -v "mp-espdl-ccache:/ccache" \
     -v "mp-espdl-comp-cache:/tmp/.cache" \
     "$IMAGE" \
     bash -c "
 set -e
-git config --global --add safe.directory '*'
 export HOME=/tmp
+git config --global --add safe.directory '*'
 . /opt/esp/idf/export.sh
 
 if [ ! -f /workspace/micropython/mpy-cross/build/mpy-cross ]; then
@@ -34,8 +37,12 @@ if [ ! -f /workspace/micropython/mpy-cross/build/mpy-cross ]; then
     make -C mpy-cross -j\$(nproc)
 fi
 
-cd /workspace/micropython/ports/esp32
-make BOARD=${BOARD} submodules
+if [ ! -d /workspace/micropython/ports/esp32/managed_components ] && [ ! -d /workspace/${REPO_NAME}/boards/managed_components ]; then
+    cd /workspace/micropython/ports/esp32
+    make BOARD=${BOARD} submodules
+else
+    echo '>>> Skipping redundant MicroPython submodules check (managed_components already present)'
+fi
 
 cd /workspace/${REPO_NAME}/boards
 idf.py -D MICROPY_DIR=/workspace/micropython -D MICROPY_BOARD=${BOARD} ${VARIANT_FLAG} ${CAMERA_FLAG} -B ${BUILD_NAME} build
