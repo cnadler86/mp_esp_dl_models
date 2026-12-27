@@ -1,12 +1,6 @@
-# Top-level cmake file for building MicroPython on ESP32.
-#
-# Note for maintainers: Where possible, functionality should be put into
-# esp32_common.cmake not this file. This is because this CMakeLists.txt file
-# needs to be duplicated for out-of-tree builds, and can easily get out of date.
-cmake_minimum_required(VERSION 3.12)
+# Top-level cmake file for building MicroPython on ESP32 with esp-dl.
+cmake_minimum_required(VERSION 3.16)
 
-# Set the location of MicroPython, the esp32 port, and the board directory.
-get_filename_component(PROJECT_DIR "../.." ABSOLUTE)
 if(NOT MICROPY_BOARD)
     set(MICROPY_BOARD ESP32_GENERIC_S3)
 endif()
@@ -29,7 +23,6 @@ if(NOT EXISTS ${MICROPY_BOARD_DIR}/mpconfigboard.cmake)
     message(FATAL_ERROR "Invalid MICROPY_BOARD specified: ${MICROPY_BOARD}")
 endif()
 
-# If a board variant is specified, check that it exists.
 if(MICROPY_BOARD_VARIANT)
     if(NOT EXISTS ${MICROPY_BOARD_DIR}/mpconfigvariant_${MICROPY_BOARD_VARIANT}.cmake)
         message(FATAL_ERROR "Invalid MICROPY_BOARD_VARIANT specified: ${MICROPY_BOARD_VARIANT}")
@@ -39,9 +32,10 @@ endif()
 # Define the output sdkconfig so it goes in the build directory.
 set(SDKCONFIG ${CMAKE_BINARY_DIR}/sdkconfig)
 
-# Include board config; this is expected to set (among other options):
-# - SDKCONFIG_DEFAULTS
-# - IDF_TARGET
+# Save the manifest file set from the cmake command line.
+set(MICROPY_USER_FROZEN_MANIFEST ${MICROPY_FROZEN_MANIFEST})
+
+# Include board config; this is expected to set SDKCONFIG_DEFAULTS and IDF_TARGET
 include(${MICROPY_BOARD_DIR}/mpconfigboard.cmake)
 if(NOT MICROPY_BOARD_VARIANT)
     include(${MICROPY_BOARD_DIR}/mpconfigvariant.cmake OPTIONAL)
@@ -49,13 +43,21 @@ else()
     include(${MICROPY_BOARD_DIR}/mpconfigvariant_${MICROPY_BOARD_VARIANT}.cmake)
 endif()
 
-set(MICROPY_FROZEN_MANIFEST ${MICROPY_PORT_DIR}/boards/manifest.py)
+# Preserve user/camera manifest (e.g. micropython-camera-API/manifest.py which includes acamera.py)
+if(MICROPY_USER_FROZEN_MANIFEST)
+    set(MICROPY_FROZEN_MANIFEST ${MICROPY_USER_FROZEN_MANIFEST})
+elseif(EXISTS "${PROJECT_DIR}/../micropython-camera-API/manifest.py")
+    get_filename_component(MICROPY_FROZEN_MANIFEST "${PROJECT_DIR}/../micropython-camera-API/manifest.py" ABSOLUTE)
+elseif(NOT MICROPY_FROZEN_MANIFEST)
+    set(MICROPY_FROZEN_MANIFEST ${MICROPY_PORT_DIR}/boards/manifest.py)
+endif()
+message(STATUS "MICROPY_FROZEN_MANIFEST is set to ${MICROPY_FROZEN_MANIFEST}")
 
 # Concatenate all sdkconfig files into a combined one for the IDF to use.
 file(WRITE ${CMAKE_BINARY_DIR}/sdkconfig.combined.in "")
 foreach(SDKCONFIG_DEFAULT ${SDKCONFIG_DEFAULTS})
     file(READ ${SDKCONFIG_DEFAULT} CONTENTS)
-    file(APPEND ${CMAKE_BINARY_DIR}/sdkconfig.combined.in "${CONTENTS}")
+    file(APPEND ${CMAKE_BINARY_DIR}/sdkconfig.combined.in "${CONTENTS}\n")
 endforeach()
 configure_file(${CMAKE_BINARY_DIR}/sdkconfig.combined.in ${CMAKE_BINARY_DIR}/sdkconfig.combined COPYONLY)
 set(SDKCONFIG_DEFAULTS ${CMAKE_BINARY_DIR}/sdkconfig.combined)

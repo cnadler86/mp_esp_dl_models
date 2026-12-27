@@ -1,10 +1,16 @@
 ## IDF Component Manager Manifest File
 dependencies:
-  espressif/mdns: "~1.1.0"
-  espressif/esp_tinyusb: "~1.0.0"
+  espressif/mdns: "~1.3.0"
+  espressif/tinyusb:
+    rules:
+      - if: "target in [esp32s2, esp32s3, esp32p4]"
+    git: https://github.com/micropython/tinyusb-espressif.git
+    version: cherrypick/dwc2_zlp_fix
   espressif/esp32-camera:
-    git: https://github.com/cnadler86/esp32-camera.git
-  espressif/esp_new_jpeg: "~0.6.1"
+    override_path: ../../../micropython-camera-API/esp32-camera
+  espressif/esp_new_jpeg: "^1.0.2"
+  espressif/esp-dl:
+    override_path: ../../esp-dl/esp-dl
   espressif/human_face_detect:
     override_path: ../../esp-dl/models/human_face_detect
   espressif/human_face_recognition:
@@ -15,10 +21,20 @@ dependencies:
     override_path: ../../esp-dl/models/imagenet_cls
   espressif/coco_detect:
     override_path: ../../esp-dl/models/coco_detect
+  espressif/coco_pose:
+    override_path: ../../esp-dl/models/coco_pose
   espressif/cat_detect:
     override_path: ../../esp-dl/models/cat_detect
+  espressif/dog_detect:
+    override_path: ../../esp-dl/models/dog_detect
+  espressif/hand_detect:
+    override_path: ../../esp-dl/models/hand_detect
+  espressif/hand_gesture_recognition:
+    override_path: ../../esp-dl/models/hand_gesture_recognition
   espressif/color_detect:
     override_path: ../../esp-dl/models/color_detect
+  espressif/motion_detect:
+    override_path: ../../esp-dl/models/motion_detect
   espressif/quirc: "==1.2.0"
   idf:
-    version: ">=5.3.0"
+    version: ">=5.4.0"

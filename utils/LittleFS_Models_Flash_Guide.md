@@ -26,9 +26,9 @@ utils/
 # Name,   Type, SubType, Offset,  Size, Flags
 nvs,      data, nvs,     0x9000,  0x6000,
 phy_init, data, phy,     0xf000,  0x1000,
-factory,  app,  factory, 0x10000, 0x3F0000,
-models,   data, 0xff,    0x400000, 0x800000,    # LittleFS for models
-vfs,      data, fat,     0xC00000, 0x400000,    # Standard VFS
+factory,  app,  factory, 0x10000, 0x4F0000,
+models,   data, 0xff,    0x500000, 0x800000,    # LittleFS for models
+vfs,      data, fat,     0xD00000, 0x300000,    # Standard VFS
 ```
 
 **Important parameters:**
@@ -70,8 +70,8 @@ cp ./esp-dl/models/coco_detect/models/s3/coco_detect_yolo11n_320_s8_v3.espdl tem
 # Step 2: Create LittleFS image
 python -m littlefs create --block-size=4096 --block-count=2048 temp_models/ models.img
 
-# Step 3: Flash to ESP32-S3 at the correct offset (e.g. 0x400000 = models partition)
-esptool.py --chip esp32s3 --port /dev/ttyUSB0 --baud 921600 write_flash 0x400000 models.img
+# Step 3: Flash to ESP32-S3 at the correct offset (0x500000 = models partition)
+python -m esptool --chip esp32s3 --port COM3 --baud 460800 write-flash 0x500000 models.img
 
 # Step 4: Cleanup
 rm -rf temp_models models.img

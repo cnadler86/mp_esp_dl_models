@@ -1,13 +1,27 @@
 #pragma once
 
+#define MP_ESPDL_PIX_RGB888   (0)
+#define MP_ESPDL_PIX_GRAY     (6)
+#define MP_ESPDL_PIX_RGB565LE (9)
+#define MP_ESPDL_PIX_RGB565BE (10)
+
 #ifdef __cplusplus
 #include "dl_image_define.hpp"
 #include <memory>
+#include <vector>
+
+static_assert(MP_ESPDL_PIX_RGB888 == dl::image::DL_IMAGE_PIX_TYPE_RGB888, "RGB888 enum mismatch");
+static_assert(MP_ESPDL_PIX_GRAY == dl::image::DL_IMAGE_PIX_TYPE_GRAY, "GRAY enum mismatch");
+static_assert(MP_ESPDL_PIX_RGB565LE == dl::image::DL_IMAGE_PIX_TYPE_RGB565LE, "RGB565LE enum mismatch");
+static_assert(MP_ESPDL_PIX_RGB565BE == dl::image::DL_IMAGE_PIX_TYPE_RGB565BE, "RGB565BE enum mismatch");
+
 extern "C" {
 #endif
 
 #include "py/obj.h"
 #include "py/runtime.h"
+#include "py/mperrno.h"
+#include "lib/mpfile.h"
 
 extern const mp_obj_type_t mp_face_detector_type;
 extern const mp_obj_type_t mp_image_net_type;
@@ -15,6 +29,11 @@ extern const mp_obj_type_t mp_human_detector_type;
 extern const mp_obj_type_t mp_face_recognizer_type;
 extern const mp_obj_type_t mp_coco_detector_type;
 extern const mp_obj_type_t mp_cat_detector_type;
+extern const mp_obj_type_t mp_dog_detector_type;
+extern const mp_obj_type_t mp_hand_detector_type;
+extern const mp_obj_type_t mp_hand_gesture_type;
+extern const mp_obj_type_t mp_pose_detector_type;
+extern const mp_obj_type_t mp_motion_detector_type;
 extern const mp_obj_type_t mp_color_detector_type;
 extern const mp_obj_type_t mp_qr_reader_type;
 
@@ -44,7 +63,7 @@ extern const mp_obj_type_t mp_qr_reader_type;
 }
 #endif
 
-# ifdef __cplusplus
+#ifdef __cplusplus
 
 namespace mp_esp_dl {
 
@@ -55,9 +74,21 @@ namespace mp_esp_dl {
         std::shared_ptr<TModel> model;
     };
 
+    inline void validate_vfs_model_path(const char *path) {
+        if (!path || path[0] == '\0') {
+            mp_raise_ValueError(MP_ERROR_TEXT("model path must not be empty"));
+        }
+        if (!mp_isfile(path)) {
+            mp_raise_OSError(MP_ENOENT);
+        }
+    }
+
     template <typename TDetector, typename TModel, typename... TArgs>
-    TDetector* make_new(const mp_obj_type_t* type, int width, int height, 
+    TDetector* make_new(const mp_obj_type_t* type, int width, int height,
                         dl::image::pix_type_t pix_type, TArgs&&... args) {
+        if (width <= 0 || height <= 0) {
+            mp_raise_ValueError(MP_ERROR_TEXT("width and height must be positive"));
+        }
         TDetector* self = mp_obj_malloc_with_finaliser(TDetector, type);
         self->model = std::make_shared<TModel>(std::forward<TArgs>(args)...);
         if (!self->model) {
@@ -72,20 +103,17 @@ namespace mp_esp_dl {
 
     template <typename T>
     T *get_and_validate_framebuffer(mp_obj_t self_in, mp_obj_t framebuffer_obj) {
-        // Cast self_in to the correct type
         T *self = static_cast<T *>(MP_OBJ_TO_PTR(self_in));
 
-        // Validate the framebuffer
         mp_buffer_info_t bufinfo;
         mp_get_buffer_raise(framebuffer_obj, &bufinfo, MP_BUFFER_READ);
 
-        size_t expected_size = dl::image::get_img_byte_size(self->img);
+        size_t expected_size = self->img.bytes();
         if (bufinfo.len != expected_size) {
             mp_raise_ValueError(MP_ERROR_TEXT("Frame buffer size does not match the image size with the selected pixel format."));
         }
 
-        self->img.data = (uint8_t *)bufinfo.buf;
-
+        self->img.data = bufinfo.buf;
         return self;
     }
 
@@ -123,6 +151,57 @@ namespace mp_esp_dl {
             dest[0] = MP_OBJ_NULL;
         }
     }
-}
+
+    template <typename T>
+    void espdl_detect_attr(mp_obj_t self_in, qstr attr, mp_obj_t *dest) {
+        T *self = static_cast<T *>(MP_OBJ_TO_PTR(self_in));
+        if (dest[0] == MP_OBJ_NULL) {
+            switch (attr) {
+                case MP_QSTR_score_thr:
+                    dest[0] = mp_obj_new_float(self->model->get_score_thr());
+                    return;
+                case MP_QSTR_nms_thr:
+                    dest[0] = mp_obj_new_float(self->model->get_nms_thr());
+                    return;
+                default:
+                    break;
+            }
+        } else if (dest[1] != MP_OBJ_NULL) {
+            switch (attr) {
+                case MP_QSTR_score_thr:
+                    self->model->set_score_thr(mp_obj_get_float(dest[1]));
+                    dest[0] = MP_OBJ_NULL;
+                    return;
+                case MP_QSTR_nms_thr:
+                    self->model->set_nms_thr(mp_obj_get_float(dest[1]));
+                    dest[0] = MP_OBJ_NULL;
+                    return;
+                default:
+                    break;
+            }
+        }
+        espdl_obj_property<T>(self_in, attr, dest);
+    }
+
+    inline mp_obj_t make_box_tuple(const std::vector<int> &box) {
+        mp_obj_t tuple[4];
+        for (int i = 0; i < 4; ++i) {
+            tuple[i] = mp_obj_new_int(i < (int)box.size() ? box[i] : 0);
+        }
+        return mp_obj_new_tuple(4, tuple);
+    }
+
+    inline mp_obj_t make_keypoints_or_none(const std::vector<int> &keypoint) {
+        if (keypoint.size() < 10) {
+            return mp_const_none;
+        }
+        mp_obj_t features[10];
+        for (int i = 0; i < 10; ++i) {
+            features[i] = mp_obj_new_int(keypoint[i]);
+        }
+        return mp_obj_new_tuple(10, features);
+    }
+
+} // namespace mp_esp_dl
 
 #endif

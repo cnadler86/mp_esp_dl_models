@@ -2,9 +2,10 @@ set(IDF_TARGET esp32s3)
 
 set(SDKCONFIG_DEFAULTS
     ${MICROPY_PORT_DIR}/boards/sdkconfig.base
-    ${MICROPY_PORT_DIR}/boards/sdkconfig.usb
     ${MICROPY_PORT_DIR}/boards/sdkconfig.ble
-    ${MICROPY_PORT_DIR}/boards/sdkconfig.spiram_sx
+    ${MICROPY_PORT_DIR}/boards/sdkconfig.spiram_quad
+    ${MICROPY_PORT_DIR}/boards/sdkconfig.flash_qio_80m
+    ${MICROPY_PORT_DIR}/boards/sdkconfig.csi
     ESP32_GENERIC_S3/sdkconfig.board
 )
 

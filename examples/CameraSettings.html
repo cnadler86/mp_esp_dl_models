@@ -1,152 +1,416 @@
 <!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
-    <title>Micropython DL Camera Stream</title>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>MicroPython ESP-DL Camera</title>
     <style>
+        * {
+            box-sizing: border-box;
+        }
         body {
             display: flex;
             flex-direction: column;
-            justify-content: flex-start;
-            align-items: center;
-            height: 100vh;
+            min-height: 100vh;
             margin: 0;
-            background-color: #f0f0f0;
+            font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+            background-color: #f1f5f9;
+            color: #0f172a;
+        }
+        .title-container {
+            width: 100%;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            background-color: #0f172a;
+            color: #f8fafc;
+            padding: 10px 18px;
+            box-shadow: 0 2px 6px rgba(15, 23, 42, 0.25);
+        }
+        .title-container h1 {
+            margin: 0;
+            font-size: 1.15rem;
+            font-weight: 600;
+        }
+        .status-bar {
+            display: flex;
+            gap: 10px;
+            font-size: 0.85rem;
+            align-items: center;
+        }
+        .badge {
+            background: rgba(255, 255, 255, 0.14);
+            padding: 4px 10px;
+            border-radius: 999px;
+            font-variant-numeric: tabular-nums;
+        }
+        .badge.motion-active {
+            background: #ef4444;
+            color: #ffffff;
+            font-weight: 600;
         }
         .container {
             display: flex;
             flex-direction: row;
-            height: 100%;
             width: 100%;
+            flex: 1;
+            min-height: 0;
         }
         .settings-container {
             display: flex;
             flex-direction: column;
-            padding: 20px;
+            padding: 14px;
             background-color: #ffffff;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-            margin-top: 20px;
-            width: 300px;
+            box-shadow: 0 0 12px rgba(15, 23, 42, 0.08);
+            width: 310px;
+            overflow-y: auto;
+            gap: 6px;
+        }
+        .section-title {
+            font-size: 0.72rem;
+            text-transform: uppercase;
+            letter-spacing: 0.06em;
+            color: #64748b;
+            font-weight: 700;
+            margin: 10px 0 4px;
+            padding-bottom: 4px;
+            border-bottom: 1px solid #e2e8f0;
+        }
+        .section-title:first-child {
+            margin-top: 0;
         }
         .setting {
-            margin-bottom: 10px;
+            margin-bottom: 4px;
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            gap: 8px;
+        }
+        .setting label {
+            font-size: 13px;
+            color: #334155;
+            flex: 1;
+        }
+        .setting .val {
+            font-size: 12px;
+            color: #64748b;
+            min-width: 34px;
+            text-align: right;
+            font-variant-numeric: tabular-nums;
+        }
+        .setting input[type="range"],
+        .setting select {
+            width: 145px;
+        }
+        .setting input[type="checkbox"] {
+            width: 16px;
+            height: 16px;
         }
         .hidden {
-            display: none;
+            display: none !important;
         }
         .video-container {
             display: flex;
             justify-content: center;
             align-items: center;
-            width: 100%;
-            padding: 20px;
-            position: relative; 
+            flex: 1;
+            padding: 16px;
+            background: #1e293b;
+            overflow: hidden;
         }
-        img {
+        .stage {
+            position: relative;
+            display: inline-flex;
+            justify-content: center;
+            align-items: center;
+            max-width: 100%;
+            max-height: calc(100vh - 80px);
+        }
+        #video {
+            display: block;
+            max-width: 100%;
+            max-height: calc(100vh - 80px);
             width: auto;
-            height: 100%;
+            height: auto;
+            border-radius: 6px;
+            box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
         }
-        .title-container {
-            width: 100%;
-            text-align: center;
-            background-color: #ffffff;
-            box-shadow: 0 0 10px rgba(0, 0, 0, 0.1);
-        }
-        .bounding-box {
+        #overlay {
             position: absolute;
-            border: 2px solid red;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
             pointer-events: none;
-            box-sizing: border-box;
             z-index: 10;
         }
-        .bounding-box-label {
-            background-color: rgba(0, 102, 255, 0.7);
-            color: white;
-            font-size: 12px;
-            padding: 2px 4px;
-            position: absolute;
-            top: -20px;
-            left: 0;
+        @media (max-width: 768px) {
+            .container {
+                flex-direction: column;
+            }
+            .settings-container {
+                width: 100%;
+                max-height: 45vh;
+                order: 2;
+            }
+            .video-container {
+                width: 100%;
+                min-height: 45vh;
+                padding: 8px;
+                order: 1;
+            }
+            #video {
+                max-height: 50vh;
+            }
+            .title-container {
+                flex-direction: column;
+                align-items: flex-start;
+                gap: 6px;
+            }
         }
     </style>
     <script>
-        function receiveDataFromBackend(data) {
-            console.log("Received data:", data);
-            if (!data) return;
-            document.querySelectorAll('.bounding-box').forEach(box => box.remove());
-            
-            if (!Array.isArray(data) || data.length === 0) return;
+        const POSE_SKELETON = [
+            [0, 1], [0, 2], [1, 3], [2, 4],
+            [5, 6], [5, 7], [7, 9], [6, 8], [8, 10],
+            [5, 11], [6, 12], [11, 12],
+            [11, 13], [13, 15], [12, 14], [14, 16]
+        ];
 
-            const videoContainer = document.getElementById('video-container');
+        let lastPayload = null;
+        let currentModel = "None";
+
+        function syncCanvasSize() {
             const video = document.getElementById('video');
-            if (!video || !videoContainer) return;
+            const canvas = document.getElementById('overlay');
+            if (!video || !canvas) return;
+            const rect = video.getBoundingClientRect();
+            const dpr = window.devicePixelRatio || 1;
+            const w = Math.max(1, Math.round(rect.width));
+            const h = Math.max(1, Math.round(rect.height));
+            canvas.style.width = `${w}px`;
+            canvas.style.height = `${h}px`;
+            if (canvas.width !== Math.round(w * dpr) || canvas.height !== Math.round(h * dpr)) {
+                canvas.width = Math.round(w * dpr);
+                canvas.height = Math.round(h * dpr);
+            }
+            const ctx = canvas.getContext('2d');
+            ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+            return { ctx, w, h };
+        }
 
-            const videoRect = video.getBoundingClientRect();
-            const containerRect = videoContainer.getBoundingClientRect();
-            const offsetX = videoRect.left - containerRect.left;
-            const offsetY = videoRect.top - containerRect.top;
+        function drawOverlay(payload) {
+            lastPayload = payload;
+            const info = syncCanvasSize();
+            if (!info) return;
+            const { ctx, w, h } = info;
+            ctx.clearRect(0, 0, w, h);
 
-            const scaleX = video.clientWidth / video.naturalWidth;
-            const scaleY = video.clientHeight / video.naturalHeight;
+            const fpsBadge = document.getElementById('fps-badge');
+            const countBadge = document.getElementById('count-badge');
+            const motionBadge = document.getElementById('motion-badge');
+            if (!payload) return;
 
-            data.forEach(item => {
-                const { x1, y1, x2, y2, label, color } = item;
+            fpsBadge.textContent = `${Number(payload.fps || 0).toFixed(1)} FPS`;
+            const boxes = Array.isArray(payload.boxes) ? payload.boxes : [];
+            countBadge.textContent = `${boxes.length} det`;
 
-                const box = document.createElement('div');
-                box.className = 'bounding-box';
+            if (payload.model === 'MotionDetector') {
+                const pts = Number(payload.motion || 0);
+                motionBadge.classList.remove('hidden');
+                motionBadge.textContent = `Motion: ${pts}`;
+                motionBadge.classList.toggle('motion-active', pts > 15);
+            } else {
+                motionBadge.classList.add('hidden');
+            }
 
-                box.style.left = `${offsetX + x1 * scaleX}px`;
-                box.style.top = `${offsetY + y1 * scaleY}px`;
-                box.style.width = `${(x2 - x1) * scaleX}px`;
-                box.style.height = `${(y2 - y1) * scaleY}px`;
+            if (boxes.length === 0) return;
 
-                const boxLabel = document.createElement('div');
-                boxLabel.className = 'bounding-box-label';
-                boxLabel.innerText = label;
-                
-                if (color) {
-                    box.style.borderColor = color;
+            const video = document.getElementById('video');
+            const srcW = payload.width || video.naturalWidth || w;
+            const srcH = payload.height || video.naturalHeight || h;
+            const scaleX = w / srcW;
+            const scaleY = h / srcH;
+
+            ctx.font = '600 12px system-ui, -apple-system, sans-serif';
+            ctx.textBaseline = 'top';
+
+            boxes.forEach(item => {
+                const color = item.color || '#22c55e';
+                const x1 = item.x1 * scaleX;
+                const y1 = item.y1 * scaleY;
+                const bw = (item.x2 - item.x1) * scaleX;
+                const bh = (item.y2 - item.y1) * scaleY;
+
+                // Optional QR polygon corners
+                if (Array.isArray(item.corners) && item.corners.length === 4) {
+                    ctx.beginPath();
+                    item.corners.forEach((pt, idx) => {
+                        const px = pt[0] * scaleX;
+                        const py = pt[1] * scaleY;
+                        if (idx === 0) ctx.moveTo(px, py);
+                        else ctx.lineTo(px, py);
+                    });
+                    ctx.closePath();
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 2.5;
+                    ctx.stroke();
+                } else {
+                    ctx.strokeStyle = color;
+                    ctx.lineWidth = 2.5;
+                    ctx.strokeRect(x1, y1, bw, bh);
                 }
 
-                box.appendChild(boxLabel);
-                videoContainer.appendChild(box);
+                // Label pill
+                const label = item.label || '';
+                if (label) {
+                    const padX = 6;
+                    const textW = ctx.measureText(label).width;
+                    const pillH = 20;
+                    const pillW = textW + padX * 2;
+                    const ly = y1 >= pillH + 2 ? y1 - pillH - 2 : y1 + 2;
+                    ctx.fillStyle = color;
+                    ctx.fillRect(x1, ly, pillW, pillH);
+                    ctx.fillStyle = '#0f172a';
+                    ctx.fillText(label, x1 + padX, ly + 4);
+                }
 
-                console.log(`Bounding box created: ${label} at (${x1}, ${y1}) to (${x2}, ${y2})`);
+                // Optional keypoints (5 face landmarks or 17 COCO pose keypoints)
+                if (Array.isArray(item.keypoints)) {
+                    const kp = item.keypoints;
+                    if (kp.length >= 34 && payload.model === 'PoseDetector') {
+                        ctx.strokeStyle = '#38bdf8';
+                        ctx.lineWidth = 2;
+                        POSE_SKELETON.forEach(([a, b]) => {
+                            const ax = kp[a * 2] * scaleX, ay = kp[a * 2 + 1] * scaleY;
+                            const bx = kp[b * 2] * scaleX, by = kp[b * 2 + 1] * scaleY;
+                            if (ax > 0 && ay > 0 && bx > 0 && by > 0) {
+                                ctx.beginPath();
+                                ctx.moveTo(ax, ay);
+                                ctx.lineTo(bx, by);
+                                ctx.stroke();
+                            }
+                        });
+                    }
+                    ctx.fillStyle = '#06b6d4';
+                    for (let i = 0; i + 1 < kp.length; i += 2) {
+                        const px = kp[i] * scaleX;
+                        const py = kp[i + 1] * scaleY;
+                        if (px > 0 && py > 0) {
+                            ctx.beginPath();
+                            ctx.arc(px, py, 3, 0, Math.PI * 2);
+                            ctx.fill();
+                        }
+                    }
+                }
             });
         }
 
         function updateValue(method, value) {
-            console.log(`Updating ${method} to ${value}`);
-            fetch(`/set_${method}?value=${value}`)
-                .then(response => {
-                    if (!response.ok) {
-                        console.error(`Error setting ${method}`);
+            fetch(`/set_${method}?value=${encodeURIComponent(value)}`)
+                .then(res => {
+                    if (method === 'model' && res.ok) {
+                        currentModel = value;
+                        refreshThresholds();
                     }
                 })
-                .catch(error => {
-                    console.error(`Fetch error: `, error);
-                });
+                .catch(err => console.error(`Error setting ${method}:`, err));
         }
 
         function fetchValue(method, type = 'range') {
-            console.log(`Fetching ${method}`);
-            fetch(`/get_${method}`)
-                .then(response => response.text())
+            return fetch(`/get_${method}`)
+                .then(res => res.text())
                 .then(value => {
-                    const element = document.getElementById(method);
+                    const el = document.getElementById(method);
+                    if (!el) return;
                     if (type === 'checkbox') {
-                        element.checked = value === "True";
-                    } else {
-                        element.value = value;
+                        el.checked = (value === 'True' || value === '1');
+                    } else if (value !== '') {
+                        el.value = value;
+                        const valLabel = document.getElementById(`${method}_val`);
+                        if (valLabel) valLabel.textContent = value;
+                    }
+                    if (method === 'model') {
+                        currentModel = value;
                     }
                 })
-                .catch(error => {
-                    console.error(`Fetch error: `, error);
-                });
+                .catch(err => console.error(`Fetch error for ${method}:`, err));
+        }
+
+        function refreshThresholds() {
+            const scoreRow = document.getElementById('score-thr-row');
+            const nmsRow = document.getElementById('nms-thr-row');
+            Promise.all([
+                fetch('/get_score_thr').then(r => r.text()),
+                fetch('/get_nms_thr').then(r => r.text())
+            ]).then(([s, n]) => {
+                const hasScore = s.trim() !== '';
+                const hasNms = n.trim() !== '';
+                scoreRow.classList.toggle('hidden', !hasScore);
+                nmsRow.classList.toggle('hidden', !hasNms);
+                if (hasScore) {
+                    document.getElementById('score_thr').value = s;
+                    document.getElementById('score_thr_val').textContent = s;
+                }
+                if (hasNms) {
+                    document.getElementById('nms_thr').value = n;
+                    document.getElementById('nms_thr_val').textContent = n;
+                }
+            }).catch(() => {});
+        }
+
+        function populateModelsDropdown() {
+            const sel = document.getElementById('model');
+            return fetch('/get_models')
+                .then(res => res.json())
+                .then(models => {
+                    sel.innerHTML = '';
+                    models.forEach(name => {
+                        const opt = document.createElement('option');
+                        opt.value = name;
+                        opt.textContent = name === 'None' ? 'Off (Stream only)' : name;
+                        sel.appendChild(opt);
+                    });
+                })
+                .then(() => fetchValue('model', 'select'))
+                .then(() => refreshThresholds())
+                .catch(err => console.error('Error loading models:', err));
+        }
+
+        function populateFrameSizeDropdown() {
+            const frameSizes = [
+                "R96x96", "QQVGA", "128X128", "QCIF", "HQVGA", "R240x240", "QVGA",
+                "320X320", "CIF", "HVGA", "VGA", "SVGA", "XGA", "HD", "SXGA",
+                "UXGA", "FHD", "P_HD", "P_3MP", "QXGA", "QHD", "WQXGA", "P_FHD", "QSXGA", "5MP"
+            ];
+            const dd = document.getElementById('frame_size');
+            return fetch('/get_max_frame_size')
+                .then(res => res.text())
+                .then(maxIdxText => {
+                    const maxIdx = parseInt(maxIdxText, 10);
+                    dd.innerHTML = '';
+                    frameSizes.forEach((size, index) => {
+                        if (index <= maxIdx) {
+                            const opt = document.createElement('option');
+                            opt.value = index;
+                            opt.textContent = size;
+                            dd.appendChild(opt);
+                        }
+                    });
+                })
+                .then(() => fetchValue('frame_size', 'select'))
+                .catch(err => console.error('Error fetching max frame size:', err));
         }
 
         function setupEventListeners() {
-            const inputs = document.querySelectorAll('input');
-            inputs.forEach(input => {
+            document.querySelectorAll('input').forEach(input => {
+                if (input.id === 'score_thr' || input.id === 'nms_thr') {
+                    input.addEventListener('input', () => {
+                        document.getElementById(`${input.id}_val`).textContent = Number(input.value).toFixed(2);
+                    });
+                    input.addEventListener('change', () => updateValue(input.id, input.value));
+                    return;
+                }
                 const type = input.type === 'checkbox' ? 'checkbox' : 'range';
                 input.addEventListener(type === 'checkbox' ? 'change' : 'input', () => {
                     const value = type === 'checkbox' ? (input.checked ? 1 : 0) : input.value;
@@ -155,132 +419,96 @@
                 fetchValue(input.id, type);
             });
 
-            const selects = document.querySelectorAll('select');
-            selects.forEach(select => {
+            document.querySelectorAll('select').forEach(select => {
                 select.addEventListener('change', () => updateValue(select.id, select.value));
-                fetchValue(select.id, 'select');
+                if (select.id !== 'model' && select.id !== 'frame_size') {
+                    fetchValue(select.id, 'select');
+                }
             });
-        }
-
-        function populateFrameSizeDropdown() {
-            const frameSizes = [
-                "R96x96", "QQVGA", "128X128", "CIF", "HQVGA", "R240x240", "QVGA", 
-                "320X320","CIF", "HVGA", "VGA", "SVGA", "XGA", "HD", "SXGA", 
-                "UXGA", "FHD", "P_HD", "P_3MP", "QXGA", "QHD", "WQXGA", "P_FHD", "QSXGA"
-            ];
-
-            const frameSizeDropdown = document.getElementById('frame_size');
-
-            fetch('/get_max_frame_size')
-                .then(response => response.text())
-                .then(maxFrameSize => {
-                    const maxSizeIndex = parseInt(maxFrameSize, 10);
-                    frameSizeDropdown.innerHTML = '';
-
-                    frameSizes.forEach((size, index) => {
-                        if (index <= maxSizeIndex) {
-                            const option = document.createElement('option');
-                            option.value = index;
-                            option.textContent = size;
-                            frameSizeDropdown.appendChild(option);
-                        }
-                    });
-                })
-                .catch(error => {
-                    console.error('Error fetching max frame size:', error);
-                });
         }
 
         function checkSensorFeatures() {
             fetch('/get_sensor_name')
-                .then(response => response.text())
+                .then(res => res.text())
                 .then(sensorName => {
-                    const showSharpnessAndDenoise = (sensorName === 'OV3660' || sensorName === 'OV5640');
-                    document.getElementById('sharpness-container').classList.toggle('hidden', !showSharpnessAndDenoise);
-                    document.getElementById('denoise-container').classList.toggle('hidden', !showSharpnessAndDenoise);
+                    const show = (sensorName === 'OV3660' || sensorName === 'OV5640');
+                    document.getElementById('sharpness-container').classList.toggle('hidden', !show);
+                    document.getElementById('denoise-container').classList.toggle('hidden', !show);
                 })
-                .catch(error => {
-                    console.error('Error fetching sensor name:', error);
-                });
+                .catch(() => {});
 
             fetch('/get_pixel_format')
-                .then(response => response.text())
-                .then(pixelFormat => {
-                    const showJpegQuality = (pixelFormat === '4');
-                    document.getElementById('quality').parentElement.classList.toggle('hidden', !showJpegQuality);
+                .then(res => res.text())
+                .then(pf => {
+                    document.getElementById('quality').parentElement.classList.toggle('hidden', pf !== '4');
                 })
-                .catch(error => {
-                    console.error('Error fetching pixel format:', error);
-                });
+                .catch(() => {});
         }
 
-        document.addEventListener("DOMContentLoaded", () => {
+        function pollBoxes() {
+            fetch('/get_boxes')
+                .then(res => res.json())
+                .then(data => drawOverlay(data))
+                .catch(() => {})
+                .finally(() => setTimeout(pollBoxes, 120));
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
             populateFrameSizeDropdown();
+            populateModelsDropdown();
             setupEventListeners();
             checkSensorFeatures();
 
-            // Poll bounding box data
-            setInterval(() => {
-              fetch('/get_boxes')
-                .then(res => res.json())
-                .then(data => receiveDataFromBackend(data));
-            }, 80);
+            const video = document.getElementById('video');
+            if (window.ResizeObserver) {
+                new ResizeObserver(() => drawOverlay(lastPayload)).observe(video);
+            }
+            window.addEventListener('resize', () => drawOverlay(lastPayload));
+            video.addEventListener('load', () => drawOverlay(lastPayload));
+
+            pollBoxes();
         });
     </script>
 </head>
 <body>
     <div class="title-container">
-        <h1>Micropython Camera Stream</h1>
+        <h1>MicroPython ESP-DL Camera</h1>
+        <div class="status-bar">
+            <span id="fps-badge" class="badge">0.0 FPS</span>
+            <span id="count-badge" class="badge">0 det</span>
+            <span id="motion-badge" class="badge hidden">Motion: 0</span>
+        </div>
     </div>
     <div class="container">
         <div class="settings-container">
+            <div class="section-title">AI Vision</div>
             <div class="setting">
                 <label for="model">Model:</label>
-                <select id="model">
-                    <option value="FaceDetector">FaceDetector</option>
-                    <option value="FaceRecognizer">FaceRecognizer</option>
-                    <option value="HumanDetector">HumanDetector</option>
-                    <option value="CocoDetector">CocoDetector</option>
-                    <option value="CatDetector">CatDetector</option>
-                </select>
+                <select id="model"></select>
             </div>
+            <div class="setting">
+                <label for="detect_enabled">Detection Active:</label>
+                <input type="checkbox" id="detect_enabled" checked>
+            </div>
+            <div id="score-thr-row" class="setting hidden">
+                <label for="score_thr">Score Thr:</label>
+                <input type="range" id="score_thr" min="0.1" max="0.95" step="0.05" value="0.5">
+                <span id="score_thr_val" class="val">0.50</span>
+            </div>
+            <div id="nms-thr-row" class="setting hidden">
+                <label for="nms_thr">NMS Thr:</label>
+                <input type="range" id="nms_thr" min="0.1" max="0.95" step="0.05" value="0.5">
+                <span id="nms_thr_val" class="val">0.50</span>
+            </div>
+
+            <div class="section-title">Camera</div>
             <div class="setting">
                 <label for="frame_size">Frame Size:</label>
-                <select id="frame_size">
-                    <option value="0">R96x96</option>
-                    <option value="1">QQVGA</option>
-                    <option value="2">128X128</option>
-                    <option value="3">QCIF</option>
-                    <option value="4">HQVGA</option>
-                    <option value="5">R240x240</option>
-                    <option value="6">QVGA</option>
-                    <option value="7">320X320</option>
-                    <option value="8">CIF</option>
-                    <option value="9">HVGA</option>
-                    <option value="10">VGA</option>
-                    <option value="11">SVGA</option>
-                    <option value="12">XGA</option>
-                    <option value="13">HD</option>
-                    <option value="14">SXGA</option>
-                    <option value="15">UXGA</option>
-                    <option value="16">FHD</option>
-                    <option value="17">P_HD</option>
-                    <option value="18">P_3MP</option>
-                    <option value="19">QXGA</option>
-                    <option value="20">QHD</option>
-                    <option value="21">WQXGA</option>
-                    <option value="22">P_FHD</option>
-                    <option value="23">QSXGA</option>
-                    <option value="24">5MP</option>
-                  </select>
+                <select id="frame_size"></select>
             </div>
             <div class="setting">
-                <label for="quality" title="Quality above 90% may lead to freezing the camera at high resolutions.">JPEG quality:</label>
-                <input type="range" id="quality" min="0" max="100">
-            </div>
-            <div class="setting">
-                <label for="fb_count" title="Either 1 or 2">FB count:</label>
-                <input type="range" id="fb_count" min="1" max="2">
+                <label for="quality" title="Quality above 90% may slow or freeze the camera at high resolutions.">JPEG Quality:</label>
+                <input type="range" id="quality" min="10" max="100">
             </div>
             <div class="setting">
                 <label for="contrast">Contrast:</label>
@@ -313,7 +541,7 @@
             <div class="setting">
                 <label for="gainceiling">Gain Ceiling:</label>
                 <select id="gainceiling">
-                    <option value="0">2X</option>
+                    <option value="0">2x</option>
                     <option value="1">4x</option>
                     <option value="2">8x</option>
                     <option value="3">16x</option>
@@ -323,7 +551,7 @@
                 </select>
             </div>
             <div class="setting">
-                <label for="wb_mode">White Balance Mode:</label>
+                <label for="wb_mode">White Balance:</label>
                 <select id="wb_mode">
                     <option value="0">Auto</option>
                     <option value="1">Sunny</option>
@@ -333,71 +561,37 @@
                 </select>
             </div>
             <div class="setting">
-                <label for="whitebal" title="When False, the White Balance Mode setting is used instead.">Auto White Balance:</label>
-                <input type="checkbox" id="whitebal">
-            </div>
-            <div class="setting">
-                <label for="awb_gain">Auto White Balance Gain:</label>
-                <input type="checkbox" id="awb_gain">
-            </div>
-            <div class="setting">
-                <label for="gain_ctrl" title="When False, the gain level setting is used instead.">Auto Gain Control:</label>
-                <input type="checkbox" id="gain_ctrl">
-            </div>
-            <div class="setting">
-                <label for="exposure_ctrl" title="When False, the exposure value setting is used instead.">Auto Exposure Control:</label>
-                <input type="checkbox" id="exposure_ctrl">
-            </div>
-            <div class="setting">
-                <label for="hmirror">Horizontal Mirror:</label>
-                <input type="checkbox" id="hmirror">
-            </div>
-            <div class="setting">
-                <label for="vflip">Vertical Flip:</label>
-                <input type="checkbox" id="vflip">
-            </div>
-            <div class="setting">
-                <label for="lenc" title="This can help compensate for light fall-off at the edge of the sensor area.">Lens Correction:</label>
-                <input type="checkbox" id="lenc">
-            </div>
-            <div class="setting">
-                <label for="aec2" title="Extends the range of automatic gain control.">Night Mode:</label>
-                <input type="checkbox" id="aec2">
-            </div>
-            <div class="setting">
-                <label for="dcw" title="When True an advanced white balance mode is selected.">DCW Mode:</label>
-                <input type="checkbox" id="dcw">
-            </div>
-            <div class="setting">
-                <label for="bpc">Black Point Compensation:</label>
-                <input type="checkbox" id="bpc">
-            </div>
-            <div class="setting">
-                <label for="wpc">White Point Compensation:</label>
-                <input type="checkbox" id="wpc">
-            </div>
-            <div class="setting">
-                <label for="raw_gma">Raw Gamma Mode:</label>
-                <input type="checkbox" id="raw_gma">
-            </div>
-
-            <div class="setting">
-                <label for="special_effect">Special Effect:</label>
+                <label for="special_effect">Effect:</label>
                 <select id="special_effect">
-                    <option value="0">No effect</option>
+                    <option value="0">None</option>
                     <option value="1">Negative</option>
-                    <option value="2">Black and White</option>
+                    <option value="2">B&amp;W</option>
                     <option value="3">Reddish</option>
                     <option value="4">Greenish</option>
                     <option value="5">Blue</option>
                     <option value="6">Retro</option>
                 </select>
             </div>
+            <div class="section-title">Toggles</div>
+            <div class="setting"><label for="whitebal">Auto White Balance:</label><input type="checkbox" id="whitebal"></div>
+            <div class="setting"><label for="awb_gain">AWB Gain:</label><input type="checkbox" id="awb_gain"></div>
+            <div class="setting"><label for="gain_ctrl">Auto Gain Control:</label><input type="checkbox" id="gain_ctrl"></div>
+            <div class="setting"><label for="exposure_ctrl">Auto Exposure:</label><input type="checkbox" id="exposure_ctrl"></div>
+            <div class="setting"><label for="hmirror">Horizontal Mirror:</label><input type="checkbox" id="hmirror"></div>
+            <div class="setting"><label for="vflip">Vertical Flip:</label><input type="checkbox" id="vflip"></div>
+            <div class="setting"><label for="lenc">Lens Correction:</label><input type="checkbox" id="lenc"></div>
+            <div class="setting"><label for="aec2">Night Mode:</label><input type="checkbox" id="aec2"></div>
+            <div class="setting"><label for="dcw">DCW Mode:</label><input type="checkbox" id="dcw"></div>
+            <div class="setting"><label for="bpc">Black Point Comp:</label><input type="checkbox" id="bpc"></div>
+            <div class="setting"><label for="wpc">White Point Comp:</label><input type="checkbox" id="wpc"></div>
+            <div class="setting"><label for="raw_gma">Raw Gamma:</label><input type="checkbox" id="raw_gma"></div>
         </div>
         <div id="video-container" class="video-container">
-            <img id="video" src="/stream" alt="Loading stream...">
+            <div class="stage">
+                <img id="video" src="/stream" alt="Loading camera stream...">
+                <canvas id="overlay"></canvas>
+            </div>
         </div>
     </div>
 </body>
 </html>
-

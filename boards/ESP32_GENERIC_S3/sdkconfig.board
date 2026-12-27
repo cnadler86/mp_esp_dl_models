@@ -7,8 +7,7 @@ CONFIG_ESPTOOLPY_FLASHSIZE_16MB=
 CONFIG_PARTITION_TABLE_CUSTOM=y
 CONFIG_PARTITION_TABLE_CUSTOM_FILENAME="partitions-8MiB.csv"
 
-# This config is enabled in esp-dl examples and probaly gives a better performance,
-# but it is not compatibe with MicroPython at the moment (MicroPython 1.25; IDF 5.4.1).
+# Not compatible with MicroPython
 # CONFIG_SPIRAM_XIP_FROM_PSRAM=y
 
 # Needed for better AI performance
@@ -18,5 +17,5 @@ CONFIG_ESP32S3_DATA_CACHE_LINE_64B=y
 CONFIG_ESP_SYSTEM_ALLOW_RTC_FAST_MEM_AS_HEAP=n
 CONFIG_ESP_TASK_WDT_TIMEOUT_S=40
 
-# Access models from micropython root as default (probably not needed)
-CONFIG_BSP_SD_MOUNT_POINT=""
+# Keep all ESP-DL operators available for runtime VFS model loading
+CONFIG_ESPDL_COMPILE_STRIP=n

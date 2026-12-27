@@ -1,411 +1,227 @@
 #!/usr/bin/env python3
 """
 ESP32-S3 LittleFS Model Flash Tool
-Creates LittleFS images with ESP-DL models and flashes them with esptool
-
-Based on the solution:
-python -m littlefs create --block-size=4096 --block-count=2048 source_dir/ image.img
-esptool.py write_flash 0x400000 image.img
+Creates LittleFS images with ESP-DL models and flashes them with esptool.
 
 Usage:
-    python3 flash_models_littlefs.py                    # Interactive selection
-    python3 flash_models_littlefs.py --list             # List all models
-    python3 flash_models_littlefs.py --models coco,face # Flash specific categories
-    python3 flash_models_littlefs.py --help             # Show help
+    python flash_models_littlefs.py                         # Interactive selection
+    python flash_models_littlefs.py --list                  # List all models
+    python flash_models_littlefs.py --preset s3-suite       # Recommended compact S3 suite
+    python flash_models_littlefs.py --models coco,face      # Flash specific categories
+    python flash_models_littlefs.py --files path1,path2     # Flash exact model filenames
+    python flash_models_littlefs.py --port COM4 --preset s3-suite
 """
 
-import os
-import sys
-import subprocess
-import tempfile
-import shutil
 import argparse
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
 from pathlib import Path
-from typing import List, Tuple, Dict, Optional
+from typing import Dict, List, Optional, Tuple
 
-# Configuration - Adjust to your setup
-MODELS_BASE_PATH = "../esp-dl/models"  # Relative to utils/
-PARTITION_TABLE_FILE = (
-    "../boards/partitions-dl_part.csv"  # Partition table file in boards/
-)
-MODELS_PARTITION_LABEL = "models"  # Label of the models partition
+SCRIPT_DIR = Path(__file__).resolve().parent
+MODELS_BASE_PATH = SCRIPT_DIR / ".." / "esp-dl" / "models"
+PARTITION_TABLE_FILE = SCRIPT_DIR / ".." / "boards" / "partitions-dl_part.csv"
+MODELS_PARTITION_LABEL = "models"
 BLOCK_SIZE = 4096
-DEFAULT_SERIAL_PORT = "/dev/ttyUSB0"
+DEFAULT_SERIAL_PORT = "COM4" if os.name == "nt" else "/dev/ttyUSB0"
+
+# Compact S3 model suite (~6.5 MB total) that fits comfortably in an 8 MB models partition
+PRESETS = {
+    "s3-suite": [
+        "human_face_detect/human_face_detect_msr_s8_v1.espdl",
+        "human_face_detect/human_face_detect_mnp_s8_v1.espdl",
+        "human_face_recognition/human_face_feat_mfn_s8_v1.espdl",
+        "pedestrian_detect/pedestrian_detect_pico_s8_v1.espdl",
+        "cat_detect/espdet_pico_224_224_cat.espdl",
+        "dog_detect/espdet_pico_224_224_dog.espdl",
+        "hand_detect/espdet_pico_224_224_hand.espdl",
+        "hand_gesture_recognition/mobilenetv2_0_5_128_128_gesture.espdl",
+        "coco_detect/coco_detect_yolo11n_320_s8_v1.espdl",
+    ],
+    "s3-pose": [
+        "human_face_detect/human_face_detect_msr_s8_v1.espdl",
+        "human_face_detect/human_face_detect_mnp_s8_v1.espdl",
+        "pedestrian_detect/pedestrian_detect_pico_s8_v1.espdl",
+        "hand_detect/espdet_pico_224_224_hand.espdl",
+        "hand_gesture_recognition/mobilenetv2_0_5_128_128_gesture.espdl",
+        "coco_pose/coco_pose_yolo11n_pose_s8_v2.espdl",
+    ],
+    "s3-vision": [
+        "human_face_detect/human_face_detect_msr_s8_v1.espdl",
+        "human_face_detect/human_face_detect_mnp_s8_v1.espdl",
+        "coco_detect/coco_detect_yolo11n_320_s8_v1.espdl",
+        "imagenet_cls/imagenet_cls_mobilenetv2_s8_v1.espdl",
+    ],
+}
 
 
-def parse_partition_table(csv_file: str, partition_label: str) -> Tuple[int, int]:
+def parse_partition_table(csv_file: Path, partition_label: str) -> Tuple[int, int]:
     """Parse partition table CSV to get offset and size for a specific partition."""
     try:
-        csv_path = Path(csv_file)
-        if not csv_path.exists():
+        if not csv_file.exists():
             raise FileNotFoundError(f"Partition table not found: {csv_file}")
 
-        with open(csv_path, "r", encoding="utf-8") as f:
+        with open(csv_file, "r", encoding="utf-8") as f:
             for line in f:
                 line = line.strip()
-                # Skip comments and empty lines
                 if line.startswith("#") or not line:
                     continue
-
-                # Parse CSV line: Name, Type, SubType, Offset, Size, Flags
                 parts = [part.strip() for part in line.split(",")]
-                if len(parts) >= 5:
-                    name = parts[0]
-                    if name == partition_label:
-                        offset_str = parts[3]
-                        size_str = parts[4]
-
-                        # Parse hex values
-                        offset = (
-                            int(offset_str, 16)
-                            if offset_str.startswith("0x")
-                            else int(offset_str)
-                        )
-                        size = (
-                            int(size_str, 16)
-                            if size_str.startswith("0x")
-                            else int(size_str)
-                        )
-
-                        print(f"[INFO] Partition '{partition_label}' found:")
-                        print(f"   Offset: {offset_str} ({offset:#x})")
-                        print(f"   Size: {size_str} ({size / (1024 * 1024):.1f} MB)")
-
-                        return offset, size
+                if len(parts) >= 5 and parts[0] == partition_label:
+                    offset = int(parts[3], 16) if parts[3].startswith("0x") else int(parts[3])
+                    size = int(parts[4], 16) if parts[4].startswith("0x") else int(parts[4])
+                    print(f"[INFO] Partition '{partition_label}': offset={offset:#x}, size={size / (1024 * 1024):.2f} MB")
+                    return offset, size
 
         raise ValueError(f"Partition '{partition_label}' not found in {csv_file}")
-
     except (FileNotFoundError, ValueError, OSError) as e:
-        print(f"[ERROR] Error parsing partition table: {e}")
-        print("[INFO] Using default values: offset=0x400000, size=0x800000")
-        return 0x400000, 0x800000  # Fallback defaults
-
-
-# Parse partition configuration
-PARTITION_OFFSET, PARTITION_SIZE = parse_partition_table(
-    PARTITION_TABLE_FILE, MODELS_PARTITION_LABEL
-)
-BLOCK_COUNT = PARTITION_SIZE // BLOCK_SIZE
+        print(f"[WARN] {e}; using defaults offset=0x400000, size=0x800000")
+        return 0x400000, 0x800000
 
 
 class ModelFlashTool:
     def __init__(
         self,
-        models_path: str,
-        partition_offset: Optional[int] = None,
-        partition_size: Optional[int] = None,
-        block_size: Optional[int] = None,
+        models_path: Path,
+        partition_offset: int,
+        partition_size: int,
+        block_size: int = BLOCK_SIZE,
     ):
         self.models_path = Path(models_path)
         self.models_data: Dict[str, List[Tuple[str, str, int]]] = {}
-        self.partition_offset = partition_offset or PARTITION_OFFSET
-        self.partition_size = partition_size or PARTITION_SIZE
-        self.block_size = block_size or BLOCK_SIZE
+        self.partition_offset = partition_offset
+        self.partition_size = partition_size
+        self.block_size = block_size
         self.block_count = self.partition_size // self.block_size
 
     def find_espdl_models(self) -> Dict[str, List[Tuple[str, str, int]]]:
-        """Find all .espdl models organized by categories."""
-        models = {}
-
+        """Find all .espdl models organized by categories (models/s3/*.espdl)."""
+        models: Dict[str, List[Tuple[str, str, int]]] = {}
         if not self.models_path.exists():
             print(f"[ERROR] Models path not found: {self.models_path}")
             return {}
 
-        for category_dir in self.models_path.iterdir():
+        for category_dir in sorted(self.models_path.iterdir()):
             if not category_dir.is_dir():
                 continue
-
-            category_name = category_dir.name
             models_subdir = category_dir / "models" / "s3"
-
             if models_subdir.exists():
                 espdl_files = []
-                for espdl_file in models_subdir.glob("*.espdl"):
-                    rel_path = f"{category_name}/{espdl_file.name}"
+                for espdl_file in sorted(models_subdir.glob("*.espdl")):
+                    rel_path = f"{category_dir.name}/{espdl_file.name}"
                     try:
-                        size = espdl_file.stat().st_size
-                        espdl_files.append((rel_path, str(espdl_file), size))
+                        espdl_files.append((rel_path, str(espdl_file), espdl_file.stat().st_size))
                     except FileNotFoundError:
                         continue
-
                 if espdl_files:
-                    # Sort by size (smallest first)
                     espdl_files.sort(key=lambda x: x[2])
-                    models[category_name] = espdl_files
+                    models[category_dir.name] = espdl_files
 
         self.models_data = models
         return models
 
     def list_all_models(self) -> None:
-        """List all available models."""
         models = self.find_espdl_models()
-
         if not models:
             print("[ERROR] No .espdl models found!")
             return
 
-        print("\\n[LIST] Available ESP-DL Models")
-        print("=" * 50)
-
+        print("\nAvailable ESP-DL S3 Models")
+        print("=" * 65)
         total_models = 0
         total_size = 0
-
         for category, model_list in models.items():
-            print(f"\\n[FOLDER] {category.upper()}:")
+            print(f"\n[{category}]")
             for rel_path, _, size in model_list:
-                size_mb = size / (1024 * 1024)
-                print(f"   • {rel_path:<40} ({size_mb:5.1f} MB)")
+                print(f"  - {rel_path:<52} ({size / (1024 * 1024):5.2f} MB)")
                 total_models += 1
                 total_size += size
+        print(f"\nTotal: {total_models} models ({total_size / (1024 * 1024):.2f} MB)")
+        print(f"Partition capacity: {self.partition_size / (1024 * 1024):.2f} MB")
+        print("\nPresets:")
+        for name, items in PRESETS.items():
+            print(f"  --preset {name:<10} ({len(items)} models)")
 
-        print(
-            f"\\n[INFO] Summary: {total_models} models, {total_size / (1024 * 1024):.1f} MB total"
-        )
-        print(f"[SIZE] Partition size: {self.partition_size / (1024 * 1024):.1f} MB")
-
-    def display_categories(self) -> None:
-        """Display available categories for selection."""
+    def _index_by_rel(self) -> Dict[str, Tuple[str, str, int]]:
         if not self.models_data:
             self.find_espdl_models()
+        idx = {}
+        for model_list in self.models_data.values():
+            for entry in model_list:
+                idx[entry[0]] = entry
+        return idx
 
-        print("\\n[COPY] Available Categories:")
-        print("-" * 30)
-
-        for i, (category, model_list) in enumerate(self.models_data.items(), 1):
-            total_size = sum(size for _, _, size in model_list) / (1024 * 1024)
-            print(
-                f"  {i:2d}. {category:<20} ({len(model_list)} models, {total_size:5.1f} MB)"
-            )
-
-    def display_models_in_category(self, category: str) -> None:
-        """Display models in a specific category."""
-        if category not in self.models_data:
-            print(f"[ERROR] Category '{category}' not found!")
-            return
-
-        model_list = self.models_data[category]
-        print(f"\\n[FOLDER] Models in '{category}':")
-        print("-" * 40)
-
-        for i, (rel_path, _, size) in enumerate(model_list, 1):
-            size_mb = size / (1024 * 1024)
-            model_name = Path(rel_path).name
-            print(f"  {i:2d}. {model_name:<30} ({size_mb:5.1f} MB)")
-
-    def select_categories(self) -> List[str]:
-        """Interactive category selection."""
-        if not self.models_data:
-            self.find_espdl_models()
-
-        if not self.models_data:
-            return []
-
-        self.display_categories()
-
-        print(
-            f"\\nSelect categories (1-{len(self.models_data)}, multiple with comma, 'all' for all):"
-        )
-        print("Examples: '1,3,5' or 'all' or 'coco,face'")
-
-        selection = input("Selection: ").strip()
-
-        if selection.lower() == "all":
-            return list(self.models_data.keys())
-
-        selected_categories = []
-
-        # Try numeric selection first
-        if selection.replace(",", "").replace(" ", "").isdigit():
-            try:
-                indices = [int(x.strip()) - 1 for x in selection.split(",")]
-                category_list = list(self.models_data.keys())
-                for idx in indices:
-                    if 0 <= idx < len(category_list):
-                        selected_categories.append(category_list[idx])
-                    else:
-                        print(f"[WARNING]  Index {idx + 1} is invalid.")
-            except ValueError:
-                pass
-        else:
-            # Try name-based selection
-            for name in selection.split(","):
-                name = name.strip()
-                # Partial matching
-                matches = [
-                    cat
-                    for cat in self.models_data.keys()
-                    if name.lower() in cat.lower()
-                ]
-                if matches:
-                    selected_categories.extend(matches)
-                else:
-                    print(f"[WARNING]  Category '{name}' not found.")
-
-        return list(set(selected_categories))  # Remove duplicates
-
-    def select_models_in_categories(
-        self, categories: List[str]
-    ) -> List[Tuple[str, str, int]]:
-        """Select specific models within categories."""
-        if not categories:
-            return []
-
-        selected_models = []
-
-        for category in categories:
-            if category not in self.models_data:
-                continue
-
-            model_list = self.models_data[category]
-
-            print(f"\\n[FOLDER] Category: {category}")
-            self.display_models_in_category(category)
-
-            print(
-                f"\\nSelect models from '{category}' (1-{len(model_list)}, multiple with comma, 'all' for all, 'skip' to skip):"
-            )
-            selection = input("Selection: ").strip()
-
-            if selection.lower() == "skip":
-                continue
-            elif selection.lower() == "all":
-                selected_models.extend(model_list)
+    def select_by_rel_paths(self, rel_paths: List[str]) -> List[Tuple[str, str, int]]:
+        idx = self._index_by_rel()
+        selected = []
+        for rel in rel_paths:
+            rel = rel.strip().replace("\\", "/")
+            if rel in idx:
+                selected.append(idx[rel])
             else:
-                try:
-                    indices = [int(x.strip()) - 1 for x in selection.split(",")]
-                    for idx in indices:
-                        if 0 <= idx < len(model_list):
-                            selected_models.append(model_list[idx])
-                        else:
-                            print(
-                                f"[WARNING]  Index {idx + 1} is invalid in category '{category}'."
-                            )
-                except ValueError:
-                    print(f"[ERROR] Invalid input for category '{category}', skipping.")
+                matches = [v for k, v in idx.items() if rel in k]
+                if matches:
+                    selected.extend(matches)
+                else:
+                    print(f"[WARN] Model not found: {rel}")
+        # Deduplicate while preserving order
+        seen = set()
+        unique = []
+        for item in selected:
+            if item[0] not in seen:
+                seen.add(item[0])
+                unique.append(item)
+        return unique
 
-        return selected_models
-
-    def quick_select_by_categories(
-        self, category_names: List[str]
-    ) -> List[Tuple[str, str, int]]:
-        """Quick selection by category names (for command line usage)."""
+    def quick_select_by_categories(self, category_names: List[str]) -> List[Tuple[str, str, int]]:
         if not self.models_data:
             self.find_espdl_models()
-
-        selected_models = []
-
+        selected = []
         for name in category_names:
-            matches = [
-                cat for cat in self.models_data.keys() if name.lower() in cat.lower()
-            ]
-            for category in matches:
-                selected_models.extend(self.models_data[category])
-                print(f"[FOLDER] Added all models from category: {category}")
-
-        return selected_models
+            for category in self.models_data:
+                if name.lower() in category.lower():
+                    selected.extend(self.models_data[category])
+                    print(f"[INFO] Added category: {category}")
+        return selected
 
     def interactive_selection(self) -> List[Tuple[str, str, int]]:
-        """Full interactive model selection."""
         if not self.models_data:
             self.find_espdl_models()
-
-        if not self.models_data:
-            print("[ERROR] No models found!")
-            return []
-
-        print("\\n[SELECT] Model Selection Mode")
-        print("1. Select by categories (recommended)")
-        print("2. Show all models and select individually")
-
-        choice = input("\\nChoose mode (1/2): ").strip()
-
-        if choice == "2":
-            return self._select_individual_models()
-        else:
-            categories = self.select_categories()
-            if not categories:
-                print("[ERROR] No categories selected.")
-                return []
-
-            print(f"\\n[OK] Selected categories: {', '.join(categories)}")
-            print(
-                "Do you want to select all models from these categories or choose specific ones?"
-            )
-            print("1. All models from selected categories")
-            print("2. Choose specific models")
-
-            choice = input("Choose (1/2): ").strip()
-
-            if choice == "2":
-                return self.select_models_in_categories(categories)
-            else:
-                selected_models = []
-                for category in categories:
-                    selected_models.extend(self.models_data[category])
-                return selected_models
-
-    def _select_individual_models(self) -> List[Tuple[str, str, int]]:
-        """Select individual models from all categories."""
-        all_models = []
-        for _, model_list in self.models_data.items():
-            all_models.extend(model_list)
-
-        print("\\n[LIST] All Available Models:")
-        print("-" * 50)
-
+        all_models = [item for lst in self.models_data.values() for item in lst]
+        print("\nAvailable models:")
         for i, (rel_path, _, size) in enumerate(all_models, 1):
-            size_mb = size / (1024 * 1024)
-            print(f"  {i:3d}. {rel_path:<40} ({size_mb:5.1f} MB)")
-
-        print(
-            f"\\nSelect models (1-{len(all_models)}, multiple with comma, 'all' for all):"
-        )
-        selection = input("Selection: ").strip()
-
-        if selection.lower() == "all":
+            print(f"  {i:2d}. {rel_path:<52} ({size / (1024 * 1024):5.2f} MB)")
+        print("\nEnter numbers separated by comma, 'all', or a preset name (e.g. s3-suite):")
+        choice = input("Selection: ").strip()
+        if choice in PRESETS:
+            return self.select_by_rel_paths(PRESETS[choice])
+        if choice.lower() == "all":
             return all_models
+        selected = []
+        for tok in choice.split(","):
+            tok = tok.strip()
+            if tok.isdigit():
+                i = int(tok) - 1
+                if 0 <= i < len(all_models):
+                    selected.append(all_models[i])
+        return selected
 
-        selected_models = []
-        try:
-            indices = [int(x.strip()) - 1 for x in selection.split(",")]
-            for idx in indices:
-                if 0 <= idx < len(all_models):
-                    selected_models.append(all_models[idx])
-                else:
-                    print(f"[WARNING]  Index {idx + 1} is invalid.")
-        except ValueError:
-            print("[ERROR] Invalid input!")
-            return []
-
-        return selected_models
-
-    def create_littlefs_image(
-        self, selected_models: List[Tuple[str, str, int]], output_path: str
-    ) -> bool:
-        """Create LittleFS image with selected models."""
-        print(f"\\n[BUILD] Creating LittleFS image: {output_path}")
-        print(f"   Block size: {self.block_size}, Block count: {self.block_count}")
-
+    def create_littlefs_image(self, selected_models: List[Tuple[str, str, int]], output_path: str) -> bool:
+        print(f"\n[BUILD] Creating LittleFS image: {output_path}")
+        print(f"   block_size={self.block_size}, block_count={self.block_count} ({self.partition_size / (1024 * 1024):.2f} MB)")
         try:
             with tempfile.TemporaryDirectory() as temp_dir:
                 staging_dir = Path(temp_dir) / "models"
                 staging_dir.mkdir()
-
-                # Copy selected models
-                print("[COPY] Copying models...")
                 for rel_path, full_path, size in selected_models:
                     dest_file = staging_dir / rel_path
                     dest_file.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.copy2(full_path, dest_file)
+                    print(f"   + {rel_path} ({size / (1024 * 1024):.2f} MB)")
 
-                    try:
-                        shutil.copy2(full_path, dest_file)
-                        size_mb = size / (1024 * 1024)
-                        print(f"   [OK] {rel_path} ({size_mb:.1f} MB)")
-                    except FileNotFoundError:
-                        print(f"   [ERROR] {rel_path} (file not found)")
-                        return False
-
-                # Create LittleFS image
                 cmd = [
                     sys.executable,
                     "-m",
@@ -416,274 +232,125 @@ class ModelFlashTool:
                     str(staging_dir),
                     output_path,
                 ]
-
-                print(f"[RUN] Running: {' '.join(cmd)}")
                 subprocess.run(cmd, check=True, capture_output=True, text=True)
-
-                print("[OK] LittleFS image created successfully!")
-
-                # Show image size
-                image_size = os.path.getsize(output_path) / (1024 * 1024)
-                print(f"[SIZE] Image size: {image_size:.1f} MB")
-
+                print(f"[OK] Image created: {os.path.getsize(output_path) / (1024 * 1024):.2f} MB")
                 return True
-
         except subprocess.CalledProcessError as e:
-            print("[ERROR] Error creating LittleFS image:")
-            print(f"   Command: {' '.join(e.cmd)}")
-            print(f"   Return code: {e.returncode}")
-            if e.stdout:
-                print(f"   Stdout: {e.stdout}")
-            if e.stderr:
-                print(f"   Stderr: {e.stderr}")
+            print(f"[ERROR] Failed to create LittleFS image:\n{e.stdout}\n{e.stderr}")
             return False
-        except (OSError, IOError) as e:
+        except OSError as e:
             print(f"[ERROR] File operation error: {e}")
             return False
 
-    def flash_to_esp32(self, image_path: str, port: str) -> bool:
-        """Flash LittleFS image to ESP32-S3 with esptool."""
-        print("\\n[FLASH] Flashing image to ESP32-S3...")
-        print(f"   Port: {port}")
-        print(f"   Offset: 0x{self.partition_offset:X}")
-
-        # Find esptool executable
-        esptool_cmd = "esptool"
-        if shutil.which("esptool.exe"):
-            esptool_cmd = "esptool.exe"
-        elif shutil.which("esptool"):
-            esptool_cmd = "esptool"
-        else:
-            # Try in Python's Scripts directory
-            python_dir = Path(sys.executable).parent
-            if (python_dir / "esptool.exe").exists():
-                esptool_cmd = str(python_dir / "esptool.exe")
-            elif (python_dir / "esptool").exists():
-                esptool_cmd = str(python_dir / "esptool")
-
+    def flash_to_esp32(self, image_path: str, port: str, baud: int = 460800) -> bool:
+        print(f"\n[FLASH] Flashing {image_path} to {port} at offset 0x{self.partition_offset:X} (baud={baud})...")
+        cmd = [
+            sys.executable,
+            "-m",
+            "esptool",
+            "--chip",
+            "esp32s3",
+            "--port",
+            port,
+            "--baud",
+            str(baud),
+            "write-flash",
+            f"0x{self.partition_offset:X}",
+            image_path,
+        ]
         try:
-            cmd = [
-                esptool_cmd,
-                "--chip",
-                "esp32s3",
-                "--port",
-                port,
-                "--baud",
-                "921600",
-                "write_flash",
-                f"0x{self.partition_offset:X}",
-                image_path,
-            ]
-
-            print(f"[RUN] Running: {' '.join(cmd)}")
             subprocess.run(cmd, check=True)
-            print("[OK] Flash operation completed successfully!")
+            print("[OK] Flash completed successfully!")
             return True
-
         except subprocess.CalledProcessError as e:
-            print("[ERROR] Error during flashing:")
-            print(f"   Return code: {e.returncode}")
-            print("Possible causes:")
-            print("   - ESP32 not connected or wrong port")
-            print("   - ESP32 not in download mode")
-            print("   - No permission for serial port")
+            print(f"[ERROR] Flashing failed (exit {e.returncode})")
             return False
 
 
-def check_dependencies() -> bool:
-    """Check if all required tools are installed."""
+def check_dependencies(flash: bool) -> bool:
     missing = []
-    
-    # Check for esptool - either system-wide or in current Python environment
-    esptool_found = False
-    if shutil.which("esptool") or shutil.which("esptool.exe"):
-        esptool_found = True
-    else:
-        # Check in the same directory as current Python executable
-        python_dir = Path(sys.executable).parent
-        if (python_dir / "esptool.exe").exists() or (python_dir / "esptool").exists():
-            esptool_found = True
-    
-    if not esptool_found:
-        missing.append(("esptool", "pip install esptool"))
-    
-    # Check if python is available
-    if not sys.executable:
-        missing.append(("python", "Python should be available"))
-
-    # Check littlefs-python module
     try:
-        import importlib.util
-        spec = importlib.util.find_spec("littlefs")
-        if spec is None:
-            missing.append(("littlefs-python", "pip install littlefs-python"))
+        import littlefs  # noqa: F401
     except ImportError:
-        missing.append(("littlefs-python", "pip install littlefs-python"))
-
+        missing.append("littlefs-python")
+    if flash:
+        try:
+            import esptool  # noqa: F401
+        except ImportError:
+            missing.append("esptool")
     if missing:
-        print("[ERROR] Missing dependencies:")
-        for dep, cmd in missing:
-            print(f"   {dep}: {cmd}")
+        print(f"[ERROR] Missing packages: {', '.join(missing)}")
+        print(f"Install with: {sys.executable} -m pip install {' '.join(missing)}")
         return False
-
-    print("[OK] All dependencies are installed")
     return True
 
 
 def parse_arguments():
-    """Parse command line arguments."""
-    parser = argparse.ArgumentParser(
-        description="ESP32-S3 LittleFS Model Flash Tool",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog="""
-Examples:
-  python3 flash_models_littlefs.py                    # Interactive selection
-  python3 flash_models_littlefs.py --list             # List all models
-  python3 flash_models_littlefs.py --models coco,face # Flash specific categories
-  python3 flash_models_littlefs.py --port /dev/ttyACM0 # Custom port
-        """,
-    )
-
-    parser.add_argument(
-        "--list", action="store_true", help="List all available models and exit"
-    )
-    parser.add_argument(
-        "--models", type=str, help="Comma-separated list of model categories to flash"
-    )
-    parser.add_argument(
-        "--port",
-        type=str,
-        default=DEFAULT_SERIAL_PORT,
-        help=f"Serial port (default: {DEFAULT_SERIAL_PORT})",
-    )
-    parser.add_argument(
-        "--models-path",
-        type=str,
-        default=MODELS_BASE_PATH,
-        help=f"Path to models directory (default: {MODELS_BASE_PATH})",
-    )
-    parser.add_argument(
-        "--partition-table",
-        type=str,
-        default=PARTITION_TABLE_FILE,
-        help=f"Partition table CSV file (default: {PARTITION_TABLE_FILE})",
-    )
-    parser.add_argument(
-        "--partition-label",
-        type=str,
-        default=MODELS_PARTITION_LABEL,
-        help=f"Models partition label (default: {MODELS_PARTITION_LABEL})",
-    )
-
+    parser = argparse.ArgumentParser(description="ESP32-S3 LittleFS Model Flash Tool")
+    parser.add_argument("--list", action="store_true", help="List available S3 models and presets")
+    parser.add_argument("--preset", choices=sorted(PRESETS.keys()), help="Use a predefined model preset")
+    parser.add_argument("--models", type=str, help="Comma-separated category names")
+    parser.add_argument("--files", type=str, help="Comma-separated relative model paths")
+    parser.add_argument("--port", type=str, default=DEFAULT_SERIAL_PORT, help=f"Serial port (default: {DEFAULT_SERIAL_PORT})")
+    parser.add_argument("--baud", type=int, default=460800, help="Flash baud rate (default: 460800)")
+    parser.add_argument("--output", type=str, help="Save image to file instead of deleting it")
+    parser.add_argument("--no-flash", action="store_true", help="Only create the LittleFS image, do not flash")
+    parser.add_argument("--models-path", type=str, default=str(MODELS_BASE_PATH), help="Path to esp-dl/models")
+    parser.add_argument("--partition-table", type=str, default=str(PARTITION_TABLE_FILE), help="Partition table CSV")
+    parser.add_argument("--partition-label", type=str, default=MODELS_PARTITION_LABEL, help="Partition label")
     return parser.parse_args()
 
 
 def main():
-    """Main function."""
     args = parse_arguments()
+    partition_offset, partition_size = parse_partition_table(Path(args.partition_table), args.partition_label)
+    tool = ModelFlashTool(Path(args.models_path), partition_offset, partition_size, BLOCK_SIZE)
 
-    # Parse partition configuration from command line arguments
-    partition_offset, partition_size = parse_partition_table(
-        args.partition_table, args.partition_label
-    )
-
-    print("[START] ESP32-S3 LittleFS Model Flash Tool")
-    print("=" * 50)
-    print("Based on:")
-    print("  python -m littlefs create --block-size=4096 --block-count=2048")
-    print("  esptool.py write_flash 0x400000")
-    print()
-
-    # Initialize tool
-    tool = ModelFlashTool(
-        args.models_path, partition_offset, partition_size, BLOCK_SIZE
-    )
-
-    # List models and exit if requested
     if args.list:
         tool.list_all_models()
         return
 
-    # Check dependencies
-    if not check_dependencies():
+    if not check_dependencies(flash=not args.no_flash):
         sys.exit(1)
 
-    # Find models
-    print(f"[SEARCH] Searching for models in: {args.models_path}")
-    models = tool.find_espdl_models()
-    if not models:
-        print("[ERROR] No .espdl models found!")
-        print(f"Check the path: {os.path.abspath(args.models_path)}")
+    if not tool.find_espdl_models():
         sys.exit(1)
 
-    total_models = sum(len(models[cat]) for cat in models)
-    print(f"[OK] Found {total_models} models in {len(models)} categories")
-
-    # Select models
-    if args.models:
-        # Command line model selection
-        category_names = [name.strip() for name in args.models.split(",")]
-        selected_models = tool.quick_select_by_categories(category_names)
+    if args.preset:
+        selected = tool.select_by_rel_paths(PRESETS[args.preset])
+    elif args.files:
+        selected = tool.select_by_rel_paths(args.files.split(","))
+    elif args.models:
+        selected = tool.quick_select_by_categories([m.strip() for m in args.models.split(",")])
     else:
-        # Interactive selection
-        selected_models = tool.interactive_selection()
+        selected = tool.interactive_selection()
 
-    if not selected_models:
+    if not selected:
         print("[ERROR] No models selected.")
         sys.exit(1)
 
-    # Check size
-    total_size = sum(size for _, _, size in selected_models) / (1024 * 1024)
-    max_size = partition_size / (1024 * 1024)
-
-    print(f"\\n[INFO] Selected models ({len(selected_models)}):")
-    for rel_path, _, size in selected_models:
-        size_mb = size / (1024 * 1024)
-        print(f"   • {rel_path} ({size_mb:.1f} MB)")
-
-    print(f"\\n[SIZE] Total size: {total_size:.1f} MB / {max_size:.1f} MB")
-
-    if total_size > max_size:
-        print("[ERROR] Models are too large for the partition!")
-        print("Reduce selection or increase partition size.")
+    total_mb = sum(size for _, _, size in selected) / (1024 * 1024)
+    max_mb = partition_size / (1024 * 1024)
+    print(f"\n[INFO] Selected {len(selected)} models: {total_mb:.2f} MB / {max_mb:.2f} MB")
+    if total_mb >= max_mb * 0.96:
+        print("[ERROR] Models are too large for the partition (leaving space for LittleFS metadata)!")
         sys.exit(1)
 
-    # Get confirmation
-    print("\\n[READY]  Ready to flash:")
-    print(f"   Models: {len(selected_models)}")
-    print(f"   Size: {total_size:.1f} MB")
-    print(f"   Port: {args.port}")
-    print(f"   Offset: 0x{partition_offset:X}")
-
-    if not args.models:  # Only ask for confirmation in interactive mode
-        confirm = input("\\nStart flashing? (y/N): ").strip().lower()
-        if confirm != "y":
-            print("[ERROR] Aborted.")
-            sys.exit(0)
-
-    # Create and flash image
-    image_path = "models_littlefs.img"
-
+    image_path = args.output or "models_littlefs.img"
+    keep_image = bool(args.output)
     try:
-        if tool.create_littlefs_image(selected_models, image_path):
-            if tool.flash_to_esp32(image_path, args.port):
-                print("\\n[SUCCESS] Successfully completed!")
-                print("\\nUse in MicroPython:")
-                print("  import esp32, os")
-                print(
-                    "  p = esp32.Partition.find(type=esp32.Partition.TYPE_DATA, subtype=0xff, label='models')[0]"
-                )
-                print("  os.mount(os.VfsLfs2(p), '/models')")
-                print("  print(os.listdir('/models'))")
-            else:
-                sys.exit(1)
-        else:
+        if not tool.create_littlefs_image(selected, image_path):
             sys.exit(1)
+        if not args.no_flash:
+            if not tool.flash_to_esp32(image_path, args.port, baud=args.baud):
+                sys.exit(1)
+            print("\n[SUCCESS] Mount in MicroPython with:")
+            print("  import esp32, os")
+            print(f"  p = esp32.Partition.find(type=esp32.Partition.TYPE_DATA, subtype=0xff, label='{args.partition_label}')[0]")
+            print("  os.mount(os.VfsLfs2(p), '/models')")
     finally:
-        # Cleanup
-        if os.path.exists(image_path):
+        if not keep_image and os.path.exists(image_path):
             os.unlink(image_path)
-            print(f"[CLEANUP] Cleaned up temporary image: {image_path}")
 
 
 if __name__ == "__main__":
