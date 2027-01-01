@@ -1,0 +1,69 @@
+name: Bug report
+description: Report a bug in mp_esp_dl_models
+labels:
+  - bug
+assignees:
+  - cnadler86
+body:
+  - type: checkboxes
+    id: prechecks
+    attributes:
+      label: Pre-submission checklist
+      options:
+        - label: I checked the README and searched existing issues.
+          required: true
+  - type: input
+    id: board
+    attributes:
+      label: Board, Flash & PSRAM
+      description: Specify the board along with Flash and PSRAM size/type.
+      placeholder: "e.g. Freenove ESP32-S3 CAM 16MB Flash / Octal PSRAM, XIAO ESP32S3"
+    validations:
+      required: true
+  - type: input
+    id: component
+    attributes:
+      label: Affected model or component
+      placeholder: "e.g. HumanFaceDetect, PedestrianDetect, ColorDetector, VFS/LittleFS model loading, Camera/JPEG"
+    validations:
+      required: true
+  - type: input
+    id: versions
+    attributes:
+      label: Versions
+      description: Provide release tag, MicroPython, ESP-IDF, and ESP-DL versions.
+      placeholder: "e.g. release tag, MicroPython v1.29.0, ESP-IDF v5.5.4, ESP-DL v3.3.18"
+    validations:
+      required: true
+  - type: dropdown
+    id: build_type
+    attributes:
+      label: Build type
+      options:
+        - Precompiled firmware from Releases
+        - Self-compiled
+    validations:
+      required: true
+  - type: textarea
+    id: description
+    attributes:
+      label: Describe the bug & expected behavior
+      description: Provide a clear description of what happened and what you expected to happen.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal code to reproduce
+      description: Share the smallest script that reproduces the issue.
+      render: python
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Serial output / gc.mem_free() / traceback
+      description: Paste any relevant serial output, memory stats, or traceback.
+      render: text
+    validations:
+      required: false
